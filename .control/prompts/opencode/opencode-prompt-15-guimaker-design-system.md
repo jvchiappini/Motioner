@@ -2973,3 +2973,76 @@ Measured against GUIMaker's own floor (same wgpu 23):
 5. **Re-measure** every GUIMaker cell with the new binary (the idle tables
    still use the earlier one), plus `floor-wgpu22-dx12` in the same session as
    egui-wgpu, following PROTOCOL.md. Ask the user to free the host first.
+
+### Phase 9D Part B: results (done by the reviewer)
+
+Engine `49956ce`, `ba314f5` and `e3452e2`. Measured with 5 runs per cell; the
+READMEs were checked against `summary.json` (106 checks, 0 mismatches) and the
+floor check rejects no cell.
+
+**First, the clock.** The apps did not stop the startup clock at the same
+point: GUIMaker stopped after its first present returned, while the floors,
+egui, iced and ImGui stopped when their first frame *began*. On GL the first
+wgpu present is 130 to 165 ms (the NVIDIA driver compiles the programs on the
+first draw and swap), so most of the "+181 ms on GL" was a measurement
+difference. With the user's OK every app now stops the clock when its first
+present returns (PROTOCOL 1.7; iced, with no post-present hook, stops at its
+first real draw and is the one known early stop). `floor-wgpu23-gl` went from
+265 to 400 ms.
+
+**idle 6 s, GUIMaker against its wgpu 23 floor:**
+
+| | Before | After | Floor | Over the floor |
+|---|---|---|---|---|
+| DX12 startup | 709 ms | **502 ms** | 477 ms | **+25 ms** (was +240) |
+| GL startup | 447 ms | **401 ms** | 400 ms | **+2 ms** (was +181) |
+| Vulkan startup | 520 ms | 489 ms | 501 ms | -12 ms |
+| RSS Vulkan / DX12 / GL | 222 / 165 / 153 MB | 221 / 162 / 153 MB | 186 / 140 / 133 MB | +35 / +22 / +20 MB |
+
+GUIMaker now wins idle 6 s on Vulkan and DX12 and idle 30 s on every tier;
+its best backend is DX12.
+
+**What changed:**
+1. **DX12 startup.** The startup trace (one mark per GUI pipeline) showed two
+   wastes. (a) The GUI renderer was built with UI depth, and `set_mode(Flat2D)`
+   turned it off, which recompiled every GUI pipeline: 127 ms. It is now built
+   without depth in the 2-D modes (`GuiRenderer::new_with_depth`). (b) Six
+   pipelines a normal frame never draws were compiled eagerly (opaque quads,
+   which no draw path selects, picking, overdraw x2, blur, downsample): 86 ms.
+   They are `LazyPipeline`, compiled on first use.
+2. **GL startup.** The remaining time is inside the first `present()` (165 ms),
+   the same cost the wgpu GL floor pays.
+3. **Memory.** The UI font registration materialized the Pure2D `Renderer2d`
+   (instance, camera and mesh buffers) to make a 2-D bind group a Flat2D app
+   never uses; it is now created on the first 2-D text draw. The SVG buffers
+   start at 1024 vertices instead of 65 536 (2 MB). The engine inventory is
+   7.6 MB of GPU memory (5.3 MB of it is the 64 px MSDF font atlas), so the
+   remaining +20 to +35 MB of RSS is outside the inventory: code, driver
+   allocations and CPU caches.
+4. **Typing.** A key release no longer asks for a frame
+   (`Ui::event_can_change_paint`, with a 10-characters-10-frames test). An
+   animation probe showed that typing itself starts no animation. The bursts
+   are the 90 ms hover and press fades of the field (13 presents each at
+   144 Hz), the focus ring and the caret blink. 200 -> 178 presents, against
+   119 for iced and ImGui.
+5. **Menu.** 40 presents against 7 for ImGui and 8 for iced: the bench menu is
+   a button with a 90 ms hover fade and a press fade, 13 presents each at
+   144 Hz, which the other libraries draw instantly.
+6. **Harness.** The pointer is parked outside the window before every scenario
+   (a pointer left over a control started a 13-present hover at startup), the
+   button-hover window is raised without activation (a terminal over the strip
+   got the hover: GUIMaker "4 frames"), Slint's frame counter counts real
+   renders (it was a constant 1), and the floor check compares the apps' own
+   clocks.
+
+**Still open (Part C):**
+1. **DX12 +25 ms:** `transparent` (42 ms of FXC), `text` and `svg` are still on
+   the first-frame path. Options: compile them on a worker overlapped with
+   surface configuration, or DXC where `dxcompiler.dll` ships.
+2. **RSS +20 to +35 MB:** break the private working set down by module and
+   heap (ETW / VMMap-style) and cut what Flat2D does not need. The engine
+   inventory alone cannot explain it.
+3. **Typing and menu presents:** the remaining extra presents are the 90 ms
+   fades. Decide whether a Flat2D app may opt out of them or animate at a
+   lower rate. That is a design decision for the user, not a bug.
+4. **iced startup** stops before its present; find a post-present signal.

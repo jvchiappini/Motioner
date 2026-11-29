@@ -5,6 +5,18 @@ version_schema: 1
 ---
 # Context memory (maintained by the agent)
 
+## Phase 9D Part B (2026-11-30)
+
+Reviewer session. Engine `49956ce` (one GUI compile without depth, lazy unused
+GUI pipelines, no Renderer2d for the UI font, small SVG buffers, startup
+marks), `ba314f5` (key release asks no frame) and `e3452e2` (bench). With the
+user's OK every app stops the startup clock when its first present returns;
+on GL the first wgpu present is 130-165 ms. GUIMaker over its floor: DX12 +25
+ms (was +240), GL +2 (was +181), Vulkan -12; RSS +20..+35 MB, outside the
+engine inventory (7.6 MB GPU). Typing 200 -> 178 presents (fades, ring and
+blink remain), menu 40 (fades). Part C is in prompt 15. Deleted nothing; the
+Motioner-gate worktree is re-created for the gate.
+
 ## Phase 9D Part A: a fair comparison (2026-11-29)
 
 Reviewer session. Engine `a04be99` (opencode's display-rate pacing, wall-clock
