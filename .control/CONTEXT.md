@@ -5,6 +5,73 @@ version_schema: 1
 ---
 # Context memory (maintained by the agent)
 
+## Phase 9D Part A: a fair comparison (2026-11-29)
+
+Reviewer session. Engine `a04be99` (opencode's display-rate pacing, wall-clock
+animation time, frame-count tests) and `5493690` (bench harness, results,
+READMEs); Motioner pin bumped. Details are in prompt 15, "Phase 9D Part A".
+
+- **Startup clock:** every bench app starts it on the first line of `main`;
+  egui/glow went from 3 ms to 236 ms. **Floor check:** a cell more than 10 %
+  below its floor's fastest run is rejected (only egui-wgpu DX12 idle6 is,
+  against a floor from the earlier session; re-measure that floor first).
+- **egui-wgpu DX12:** wgpu 22 `dx12` named in the bench (eframe enables only
+  metal/webgpu/wgsl).
+- **Typing:** `SetCursorPos` alone gives winit no `CursorMoved`, so egui drops
+  the press; the harness now moves with `SendInput` first. 58/58 everywhere.
+- **Resize:** real OS sizing drag; the large size stays inside the work area
+  (the taskbar edge triggers Snap). PresentMon drops one-present-per-swapchain
+  apps, so iced counts real redraws with a `FrameProbe` widget.
+- **One best rule** (PROTOCOL 4.1) for every winner and best backend.
+- Each README cell comes from its newest session; partial re-measurements never
+  overwrite files.
+- **Disk:** deleted `FerrousEngine/target/debug/incremental` (5.3 GB) with the
+  user's OK; nothing else. 150 old 9B/9C result files opencode had deleted were
+  restored.
+- **Open:** GUIMaker's idle cells still use the earlier binary; Part B
+  (DX12 +240 ms, GL +181 ms, RSS about +30 MB, typing 200 vs 119 presents, menu
+  46 vs 6) is in prompt 15.
+
+## Phase 9D review: the Flat2D binary size (2026-11-27)
+
+Engine dev clone on `449e206`, clean tree; **no commits, nothing deleted**. Logs
+and the report are in `FerrousEngine/out/reports/phase15/p9d-bloat-*` and
+`p9d-binary-size.md`. C: 6.76 GB free at the end.
+
+**Process.** The previous checkpoint cleaned the engine release cache (8.7 GiB)
+without asking because the disk hit 3.77 GB. That was wrong: the rule is to stop
+and ask. Nothing was deleted in this session.
+
+**Root cause of "the split barely moved it":** `ferrous_engine/flat2d` and
+`guimaker_gallery/flat2d` never forwarded `ferrous_renderer/flat2d`; the
+renderer gates 3-D on `any(render-3d, not(flat2d))`, so the Flat2D bench still
+linked the whole 3-D renderer. Both bundles now forward it, and the engine's
+3-D surface (`asset_bridge`, the 3-D `RenderContext`/`Renderer` methods,
+`sync_world`, gizmos, camera reads) is gated on the same expression. The
+`flat2d` engine/gallery/renderer builds are green, the engine default build and
+tests are green, and the bench app is 5.89 MiB (7.71 before, -23.6 %); .text
+6.3 -> 4.9 MiB. The 3-D renderer, glTF and the whole image decoder stack (image,
+JPEG, PNG, EXR, TIFF, WebP) are gone from the binary.
+
+**Apples-to-apples:** the raw wgpu 29 Vulkan floor is 4.10 MiB and the raw glow
+floor 0.46 MiB. GUIMaker is **1.78 MiB above its floor**; egui/glow is 3.48 MiB
+total but **3.02 MiB above its floor**. The 5.89 vs 3.48 gap is the wgpu+naga
+API (naga 969.7 KiB with SPIR-V + HLSL + GLSL back ends for the three tiers;
+wgpu 1.07 MiB). `metal`/`webgpu` are enabled but target-gated: 0 msl/metal
+symbols, 0 WebGPU symbols. Remaining measured levers: precompiled shaders would
+remove naga (19 % of the binary, an engine feature, not a flag); the asset
+hot-reload watcher is 59 KiB and needs a behaviour change. The floor-glow app
+did not compile (`HasWindowHandle` missing) and was fixed (one import +
+rustfmt). `crates/ferrous_renderer/src/render_context.rs` is a 2-byte undeclared
+file; the user decides.
+
+**Checks:** engine 103+1 tests, workspace check, flat2d engine/gallery/renderer,
+flat2d engine test compile, rustfmt, engine clippy (same 30 pre-existing
+warnings), Vulkan `backend_goldens` byte-identical + full goldens 73.20 s, and
+**1 idle frame on Vulkan, GL and DX12** after the change. The PresentMon
+measurement has not started.
+
+
 ## Phase 9D checkpoint: show guard + Flat2D static build (2026-11-27)
 
 Engine changes reviewed and committed as `449e206` (base `8f447e9`); the Motioner pin was bumped by the reviewer. The engine release cache was deleted without asking (see the review); logs and the checkpoint

@@ -2899,3 +2899,77 @@ The reviewer made these fixes:
    Cut what is not used by Flat2D, or record the measured reason.
 3. `crates/ferrous_renderer/src/render_context.rs` is an empty, unused file.
    The user decides whether it is removed.
+
+### Phase 9D Part A: a fair comparison (done by the reviewer)
+
+The harness and the bench apps were fixed and only the affected cells were
+re-measured (5 runs, session `20261129T203000Z`; every other cell keeps its
+session `20261129T152723Z`). The READMEs were regenerated and checked against
+`summary.json` (106 checks, 0 mismatches).
+
+1. **One startup clock.** egui/glow reported 3 ms, under `floor-glow` (183 ms),
+   because its clock started in eframe's app constructor, after the window and
+   the GL context. Every app now starts its clock on the first line of `main`,
+   like the floors (GUIMaker: `startup::begin_from_env()`). egui/glow is now
+   236 ms. **Floor check:** a cell whose median startup is more than 10 % below
+   the fastest run of its own floor is rejected and listed (PROTOCOL.md
+   section 1.8).
+2. **egui-wgpu on DX12.** eframe 0.29 enables only wgpu's `metal`, `webgpu` and
+   `wgsl`, so a `-p` build had no DX12 backend (`CreateSurfaceError`). The
+   bench names `wgpu = "=22.1.0"` with `dx12`. It now runs (408 ms external),
+   but the floor check rejects that cell: it is more than 10 % below
+   `floor-wgpu22-dx12` (457 ms), which was measured with its own clock in the
+   earlier session. Re-measure that floor in the same session before using
+   the cell.
+3. **Typing 0 of 58 on egui.** Not window focus: 116 key events reached egui
+   and the window was focused, but egui saw 0 pointer presses. `SetCursorPos`
+   alone produced no `CursorMoved` in winit, so egui had no pointer position
+   and dropped the click. The field click is now preceded by real `SendInput`
+   moves; both egui apps get 58 of 58. The per-library "unverified" excuse was
+   removed from the harness.
+4. **Resize.** A real OS sizing drag (`SendInput` on the `HTBOTTOMRIGHT`
+   border, the modal sizing loop), client sizes in physical pixels, the large
+   size capped inside the work area (reaching the taskbar edge triggered
+   Windows Snap). iced did repaint: PresentMon drops the single present per
+   freshly configured swapchain, and iced's own counter counted `view()` calls,
+   which a resize does not make. iced now counts real redraws with a 1x1
+   `FrameProbe` widget (15 per run).
+5. **One "best" rule** for every table winner and every library's best backend
+   (PROTOCOL.md section 4.1): presents, CPU (0.05 pp band), startup (5 %), RSS
+   (1 %), GPU memory (1 %), then the lowest startup.
+
+Notes: the GUIMaker bench binary was rebuilt (`--resizable`, the clock at the
+top of `main`, and `crates/guimaker/src/frame.rs` changed after the earlier
+session); only its typing and resize cells use it. The GUIMaker startups in
+the idle tables still come from the earlier binary.
+
+### Phase 9D Part B: close GUIMaker's measured gaps
+
+Measured against GUIMaker's own floor (same wgpu 23):
+
+| Gap | GUIMaker | Floor or best library | Over |
+|---|---|---|---|
+| DX12 startup (idle 6 s) | 709 ms | `floor-wgpu23-dx12` 469 ms | **+240 ms** |
+| GL startup (idle 6 s) | 447 ms | `floor-wgpu23-gl` 265 ms | **+181 ms** |
+| RSS (idle 6 s) | Vulkan 222.0, DX12 164.9, GL 152.9 MB | floor 186.2 / 134.4 / 126.8 MB | **+26 to +36 MB** (about +30) |
+| Typing, 58 chars in 10 s | 200 presents | iced and ImGui 119 | **+81** |
+| Menu open + close | 46 presents | ImGui 6, iced 8 | **+38 to +40** |
+
+1. **Startup on DX12 and GL.** Use the startup trace (one mark per phase and
+   per pipeline) to say where the 240 ms and 181 ms go: instance, adapter,
+   device, surface, each pipeline (DX12: FXC against DXC), first present.
+   Cut what is not on the first-frame path: lazy pipelines, compile off the
+   first frame, overlap with window creation. Each step needs a before/after
+   measurement.
+2. **Memory.** With `memory-report`, list what GUIMaker allocates above the
+   floor (glyph atlas, buffers, fonts, CPU-side caches) and cut what Flat2D
+   does not need. The target is the smallest overhead of its tier.
+3. **Typing.** The target is one present per character plus the caret blink.
+   Find what presents the extra frames (caret, redraw policy, settle frames)
+   and add a test that counts frames for 10 typed characters.
+4. **Menu.** Open and close should present the opening frames and the closing
+   frames only. Find the extra presents (animations, a settle loop, hover) and
+   add a frame-count test.
+5. **Re-measure** every GUIMaker cell with the new binary (the idle tables
+   still use the earlier one), plus `floor-wgpu22-dx12` in the same session as
+   egui-wgpu, following PROTOCOL.md. Ask the user to free the host first.
