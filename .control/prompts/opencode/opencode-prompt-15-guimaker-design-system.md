@@ -3046,3 +3046,246 @@ its best backend is DX12.
    fades. Decide whether a Flat2D app may opt out of them or animate at a
    lower rate. That is a design decision for the user, not a bug.
 4. **iced startup** stops before its present; find a post-present signal.
+
+---
+
+## Phases 10 to 12: run now (reviewer, 2026-11-30)
+
+Optimisation is closed: Phase 9D Parts A and B are committed (engine
+`e3452e2`, Motioner pin `8daeb76`). Run **Phase 10, then Phase 11, then
+Phase 12**, in that order, with the rules below. Where this section and the
+original Phase 10 to 12 text disagree, this section wins. Section 0's ground
+rules still apply.
+
+### Starting state (checked by the reviewer)
+
+- **Branches.** Both repositories are on `feat/guimaker`. The engine dev clone
+  is at `e3452e2`; Motioner pins `engine/ferrous` to the same commit.
+- **Motioner today.** `motioner_ui` (about 40 000 lines) draws its own chrome
+  with `ferrous_gui` / `ferrous_ui_render`. It already depends on `guimaker`,
+  but **only** for the shared icon set (`icons.rs`), and
+  `scripts/check_boundaries.py` allows `guimaker` in `motioner_ui` for that
+  reason alone.
+- **Duplicates to remove.** `crates/motioner_ui/src/text_edit.rs` (305
+  lines), used by `app/mod.rs`, `inspect.rs`, `lib.rs` and `start.rs`. The
+  pointer, drag and scroll helpers live in `input.rs`, `control.rs` and the
+  panels (`panels/*.rs`). `theme.rs` (398 lines) holds the D-0021 seeds.
+- **GUIMaker today.**
+  - `guimaker`: the view tree, layout, components, `TextEditor` and
+    `TextFieldModel`, recipes, motion, lint, and the `Element::canvas()`
+    element.
+  - `guimaker_ferrous`: drawing.
+  - `guimaker_gallery`: the `GuiHost` that implements `FerrousApp`.
+  - Decisions go up to `G-0013`.
+
+### Rules for this run
+
+1. **Repositories.** Never edit `Motioner\engine\ferrous`. Engine and GUIMaker
+   changes go to the dev clone as **generic** features: no Motioner, MDF or
+   timeline names, with rustdoc, crate docs and tests. The reviewer commits,
+   pushes and bumps the pin. You do not commit, stage, stash, reset, checkout
+   or push.
+2. **Lanes.** Each phase is split into lanes run by **parallel subagents that
+   only edit**. The main agent runs every build, test, screenshot and
+   measurement, and the one final gate of each phase. Never run two cargo
+   builds at once.
+3. **Disk.** C: has about 10 GB free. If it drops below 5 GB, **stop and ask
+   the user**. Delete nothing (no `cargo clean`, no cache wipes, no result
+   files) without asking.
+4. **Measurements.** Before any timing, idle or PresentMon run, **ask the user
+   to free the host** and wait for the answer. PresentMon is at
+   `FerrousEngine\out\tools\PresentMon-2.6.0-x64.exe`. Follow
+   `bench/guimaker_compare/PROTOCOL.md`: one startup clock that stops at the
+   first present, the pointer parked outside the window, and real `SendInput`
+   pointer moves before every click.
+5. **The screens do not change in Phase 10.** The redesign is the frontend
+   session's job. Phase 10 swaps the plumbing under the same pixels: the
+   existing goldens and parity tests stay green, and a changed golden needs a
+   measured reason in the report.
+6. **Look at every screenshot you produce.**
+
+### Decision to record first: G-0014, the 90 ms fades are part of the design
+
+Write `crates/guimaker/docs/decisions/G-0014.md` before the phases start.
+
+- **Context:** Phase 9D Part B measured GUIMaker's typing at 178 presents and
+  the bench menu at 40, against 119 and 7 for iced and ImGui. The extra
+  presents are the 90 ms hover, press and focus-ring transitions, about 13
+  presents each at 144 Hz, one per visual change. Typing itself starts no
+  animation.
+- **Decision (user, 2026-11-30):** the fades stay. They are part of the design
+  language, not waste. No "no animation" mode is added for Flat2D.
+- **Consequences:**
+  - a comparison against libraries without transitions reports those rows
+    with this reason;
+  - the frame scheduler must still present exactly one frame per visual change
+    and none after a transition ends;
+  - a reduced-motion setting, if ever added, is an accessibility feature, not
+    a performance one.
+
+Also move the Phase 9D Part C items into `crates/guimaker/docs/roadmap.md` as
+**deferred, not scheduled**:
+- the DX12 first-frame pipelines (DXC, or compiling them on a worker);
+- the RSS breakdown by module and heap;
+- iced's post-present signal in the bench.
+
+### Phase 10: Motioner on GUIMaker, the plumbing only
+
+Goal: one implementation of every UI controller. Motioner's chrome is built
+from GUIMaker's input, text editing, theme and canvas, the screens look the
+same, and the frontend session can start from a clean base and a precise
+handoff.
+
+**Lane 10A: decision, dependencies and boundaries**
+1. Run `pctl decision-new` in Motioner for **"Editor chrome on GUIMaker"**. It
+   amends D-0004, D-0018, D-0020 and D-0021.
+   - What moves to GUIMaker now: input, gestures, focus, text editing, theme
+     and the canvas element.
+   - What stays in Motioner: the timeline, the graph editor, the canvas
+     gizmos and everything about MDF and projects.
+   - The frontend session rebuilds the screens on GUIMaker recipes later.
+2. Add `guimaker_ferrous` (and `guimaker_gallery` only if the host is reused)
+   to the workspace by path into `engine/ferrous/crates/`, like the other
+   engine crates, so one engine copy is built.
+3. Update `scripts/check_boundaries.py`: `guimaker*` is allowed only in
+   `motioner_ui`, for any use, and every other crate still forbids it. Add a
+   test for it next to the existing boundary tests.
+
+**Lane 10B: theme**
+1. Motioner's theme becomes a GUIMaker `Theme` built from the D-0021 seeds:
+   the same accent, compact density for the editor and comfortable density for
+   the start screen.
+2. `theme.rs` keeps only what is Motioner-specific (timeline track colours,
+   gizmo colours and similar), each derived from theme roles, not new
+   literals.
+3. A test proves the GUIMaker theme reproduces today's colours, spacing and
+   radii for every role the chrome uses, so the goldens stay identical.
+
+**Lane 10C: text editing**
+1. Inventory every text field and its behaviour:
+   - the start screen fields;
+   - the inspector fields;
+   - the rename fields;
+   - the code panel.
+
+   Record caret, selection, word jumps, undo, clipboard and IME as they behave
+   today.
+2. Replace `text_edit.rs` with GUIMaker's `TextEditor` / `TextFieldModel` in
+   every field, and delete `text_edit.rs`. If the code panel needs
+   multi-line editing that GUIMaker lacks, add it to GUIMaker as a generic
+   multi-line mode with its own tests; do not keep a second editor in
+   Motioner.
+3. Write parity tests for each behaviour in the inventory. Behaviours
+   GUIMaker does better (word boundaries, grapheme-safe deletion) are listed
+   in the report.
+
+**Lane 10D: pointer, drag and scroll**
+1. List every pointer, drag, double-click, wheel and scroll helper in
+   `input.rs`, `control.rs`, `widgets.rs` and `panels/*.rs` that duplicates
+   GUIMaker's input layer: the `GestureRecognizer`, capture, drag threshold,
+   click count, `ScrollKind` and momentum.
+2. Route those through GUIMaker and delete the duplicates. Panel-specific
+   interaction (timeline scrubbing, keyframe drags, graph-editor handles)
+   stays in Motioner but consumes GUIMaker gestures.
+3. Keep the input-to-frame rules from Phase 9D. A pointer move that changes
+   nothing asks for no frame, and a key release asks for none
+   (`Ui::event_can_change_paint`). Write a test per panel that a move inside
+   the same target schedules no frame.
+
+**Lane 10E: the composition canvas**
+1. The composition viewport becomes an `Element::canvas()`. It receives
+   GUIMaker gestures in local coordinates (pan, zoom, select, drag a gizmo)
+   and picks scene objects with the engine's scene picking (Phase 4B).
+2. Its clicks never go through UI widget hit testing.
+3. Tests:
+   - local coordinates under DPI 1.0 and 1.5;
+   - pan and zoom about the cursor;
+   - a click on an object selects it through engine picking;
+   - a click on chrome above the canvas never reaches it.
+
+**Lane 10F: handoff for the frontend session (main agent)**
+1. Write `docs/frontend-handoff.md` in Motioner:
+   - for each screen (launcher, app shell, New project dialog, menus, dialogs,
+     tooltips, toasts, inspector forms, layer and asset lists, timeline rows,
+     code panel), the GUIMaker recipes and components it should use;
+   - what is still hand-placed, and where (file and line);
+   - the gaps the library has for those screens, each with a size estimate;
+   - the rule that the frontend session builds with recipes and components,
+     never with absolute positions.
+2. Capture `out/ui/p15-10-now-*.png` of every screen at 1280×800 and
+   1920×1080, at scale 1 and 1.5, as the "before". Look at each one.
+
+**Phase 10 acceptance**
+- `text_edit.rs` is gone, and no duplicate pointer, drag or scroll helper is
+  left (list what was deleted).
+- Every existing golden and parity test is green, or a changed golden has a
+  measured reason.
+- Ask the user to free the host, then measure Motioner's startup (first
+  present) and idle presents and CPU before and after the phase, with the
+  existing Motioner bench. A regression of more than 10 % blocks the phase.
+- Gate: Motioner's full gate in a clean worktree (fmt, clippy, test, doc,
+  boundaries, encoding, machete, `pctl validate`, `pctl doc-check-refs`), and
+  the GUIMaker gate if GUIMaker changed.
+
+### Phase 11: dogfood, the GUIMaker designer, and the backlog
+
+**Lane 11A: `crates/guimaker_designer` in the engine workspace**
+
+Write it fresh on the library. Clone the old repository read-only into
+`%TEMP%\guimaker-old` for ideas only, and delete that clone after.
+- A canvas with the app shell recipe.
+- A component palette (every component in `components`).
+- An inspector built from GUIMaker forms, editing the selected element's
+  props and style tokens.
+- A live preview of the designed view, rendered by the library itself.
+- **Codegen that emits GUIMaker builder code** (`Element::column()…`), never
+  absolute positions.
+
+The scope is what the library proves; the rest goes into the roadmap.
+
+Tests:
+- the generated code for three reference views compiles (an example target)
+  and renders byte-identical to the designer's preview;
+- codegen is deterministic;
+- the designer obeys design lint (Phase 8): no findings on its own UI.
+
+**Lane 11B: the backlog**
+1. Update `crates/guimaker/docs/roadmap.md`.
+2. Create Motioner tasks through `pctl task-new`:
+   - the Motioner frontend (the Claude session, from
+     `docs/frontend-handoff.md`);
+   - the agent panel on GUIMaker (prompt 14 runs after this prompt);
+   - the debug tooling panels (prompt 19);
+   - the `ferrous_ui_core` pieces left after the Phase 0 move;
+   - porting `ferrous_editor` to GUIMaker;
+   - accessibility tree export;
+   - RTL and IME text input;
+   - the deferred Phase 9D Part C items.
+
+**Phase 11 acceptance:** the GUIMaker gate (section 0), and the designer's
+screenshots, looked at.
+
+### Phase 12: report
+
+1. `pctl session-log` in Motioner, and a session note in `crates/guimaker/docs`.
+2. The final report, **in Spanish**:
+   - what changed in each phase of this prompt;
+   - before and after screenshots of the start screen;
+   - the HTML + CSS comparison numbers;
+   - the Phase 9D tables (from the READMEs, not retyped);
+   - Motioner's idle and startup numbers before and after Phase 10;
+   - the decisions (G-0013, G-0014, the new Motioner ADR) and new
+     dependencies;
+   - the engine changes waiting for a push and pin bump;
+   - the gate results in every repository;
+   - free space on C:;
+   - what is left.
+
+### Stop and ask the user
+
+- C: below 5 GB.
+- Before any measurement (the host must be free).
+- A golden that changes without a reason you can measure.
+- A gate you cannot make green after two honest attempts.
+- An accepted decision a lane would contradict.
+- Anything that would delete files or results.
