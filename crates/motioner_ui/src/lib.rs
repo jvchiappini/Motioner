@@ -59,7 +59,7 @@ mod properties;
 mod session;
 mod start;
 mod text;
-mod text_edit;
+mod text_field;
 mod theme;
 mod timeline;
 mod timeline_model;
@@ -126,7 +126,7 @@ pub use start::{
     StartScreen,
 };
 pub use text::{advance, ellipsize, Glyphs, TextStyle};
-pub use text_edit::{EditKey, TextEdit};
+pub use text_field::{EditKey, TextEdit};
 pub use theme::{Metrics, Srgb, Theme};
 pub use timeline::{
     frame_to_x, tick_frames, tick_spacing, x_to_frame, TickSpacing, TickUnit, MIN_TICK_SPACING_PX,

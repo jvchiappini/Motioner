@@ -186,45 +186,86 @@ pub struct Theme {
     pub tooltip: [f32; 4],
 }
 
+/// The D-0021 seeds expressed as a `GUIMaker` theme.
+///
+/// `GUIMaker` owns the structure — density, spacing, radii, borders and
+/// motion — and the semantic roles the chrome uses. Each role is filled with
+/// the exact D-0021 colour, so the painter's pixels do not move (D-0064). The
+/// ramp steps `GUIMaker` has no role for stay in [`palette`] as
+/// Motioner-specific seeds: the disabled step `N7`, the keyframe yellow and
+/// black/white tints.
+fn guimaker_theme() -> guimaker::theme::Theme {
+    use palette::{
+        ACCENT, ACCENT_HOVER, DANGER, N0, N1, N10, N2, N3, N4, N5, N6, N8, N9, SUCCESS, WARNING,
+    };
+
+    let mut theme = guimaker::theme::Theme::dark();
+    theme.colors.bg = linear_color(N1);
+    theme.colors.surface = linear_color(N2);
+    theme.colors.surface_raised = linear_color(N3);
+    theme.colors.surface_sunken = linear_color(N0);
+    theme.colors.overlay = linear_color(N4);
+    theme.colors.border = linear_color(N6);
+    theme.colors.border_strong = linear_color(N5);
+    theme.colors.text = linear_color(N10);
+    theme.colors.text_muted = linear_color(N9);
+    theme.colors.text_faint = linear_color(N8);
+    theme.colors.accent = linear_color(ACCENT);
+    theme.colors.accent_hover = linear_color(ACCENT_HOVER);
+    theme.colors.accent_pressed = linear_color(ACCENT);
+    theme.colors.focus_ring = linear_color(ACCENT);
+    theme.colors.success = linear_color(SUCCESS);
+    theme.colors.warning = linear_color(WARNING);
+    theme.colors.danger = linear_color(DANGER);
+    theme
+}
+
+/// A D-0021 seed as a linear-light `GUIMaker` colour.
+fn linear_color(seed: Srgb) -> guimaker::theme::Color {
+    let [red, green, blue, _] = seed.linear();
+    guimaker::theme::Color::lineara(red, green, blue, 1.0)
+}
+
 impl Theme {
     /// The dark editor theme.
     #[must_use]
     pub fn dark() -> Self {
-        use palette::{
-            ACCENT, ACCENT_HOVER, BLACK, DANGER, KEYFRAME, N0, N1, N10, N2, N3, N4, N5, N6, N7, N8,
-            N9, SUCCESS, WARNING, WHITE,
+        let guimaker = guimaker_theme();
+        let role = |role: guimaker::theme::ColorRole| guimaker.role(role).to_linear();
+        let role_alpha = |role: guimaker::theme::ColorRole, alpha: f32| {
+            guimaker.role(role).with_alpha(alpha).to_linear()
         };
         Self {
-            pasteboard: N0.linear(),
-            app: N1.linear(),
-            panel: N2.linear(),
-            raised: N3.linear(),
-            control: N4.linear(),
-            control_hover: N5.linear(),
-            control_pressed: N6.linear(),
-            row_hover: WHITE.alpha(0.035),
-            hairline: N6.linear(),
-            border: N5.linear(),
-            text: N10.linear(),
-            text_body: N9.linear(),
-            text_muted: N8.linear(),
-            text_disabled: N7.linear(),
-            accent: ACCENT.linear(),
-            accent_hover: ACCENT_HOVER.linear(),
-            selection: ACCENT.alpha(0.16),
-            hover_outline: ACCENT.alpha(0.55),
-            danger: DANGER.linear(),
-            danger_soft: DANGER.alpha(0.14),
-            warning: WARNING.linear(),
-            success: SUCCESS.linear(),
-            keyframe: KEYFRAME.linear(),
-            track_bar: N5.linear(),
-            track_bar_selected: ACCENT.alpha(0.42),
-            track_bar_hidden: N5.linear(),
-            sub_row: N1.linear(),
-            timeline_curve: KEYFRAME.alpha(0.6),
-            shadow: BLACK.alpha(0.45),
-            tooltip: N4.linear(),
+            pasteboard: role(guimaker::theme::ColorRole::SurfaceSunken),
+            app: role(guimaker::theme::ColorRole::Bg),
+            panel: role(guimaker::theme::ColorRole::Surface),
+            raised: role(guimaker::theme::ColorRole::SurfaceRaised),
+            control: role(guimaker::theme::ColorRole::Overlay),
+            control_hover: role(guimaker::theme::ColorRole::BorderStrong),
+            control_pressed: role(guimaker::theme::ColorRole::Border),
+            row_hover: palette::WHITE.alpha(0.035),
+            hairline: role(guimaker::theme::ColorRole::Border),
+            border: role(guimaker::theme::ColorRole::BorderStrong),
+            text: role(guimaker::theme::ColorRole::Text),
+            text_body: role(guimaker::theme::ColorRole::TextMuted),
+            text_muted: role(guimaker::theme::ColorRole::TextFaint),
+            text_disabled: palette::N7.linear(),
+            accent: role(guimaker::theme::ColorRole::Accent),
+            accent_hover: role(guimaker::theme::ColorRole::AccentHover),
+            selection: role_alpha(guimaker::theme::ColorRole::Accent, 0.16),
+            hover_outline: role_alpha(guimaker::theme::ColorRole::Accent, 0.55),
+            danger: role(guimaker::theme::ColorRole::Danger),
+            danger_soft: role_alpha(guimaker::theme::ColorRole::Danger, 0.14),
+            warning: role(guimaker::theme::ColorRole::Warning),
+            success: role(guimaker::theme::ColorRole::Success),
+            keyframe: palette::KEYFRAME.linear(),
+            track_bar: role(guimaker::theme::ColorRole::BorderStrong),
+            track_bar_selected: role_alpha(guimaker::theme::ColorRole::Accent, 0.42),
+            track_bar_hidden: role(guimaker::theme::ColorRole::BorderStrong),
+            sub_row: role(guimaker::theme::ColorRole::Bg),
+            timeline_curve: palette::KEYFRAME.alpha(0.6),
+            shadow: palette::BLACK.alpha(0.45),
+            tooltip: role(guimaker::theme::ColorRole::Overlay),
         }
     }
 }
@@ -394,5 +435,49 @@ mod tests {
         assert!((m.hairline() - 1.0).abs() < f32::EPSILON);
         assert!((Metrics::new(2.0).hairline() - 2.0).abs() < f32::EPSILON);
         assert!((Metrics::new(f32::NAN).scale - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    #[allow(clippy::float_cmp)] // reason: the test proves the channels are bit-identical
+    fn the_guimaker_theme_reproduces_the_d0021_values() {
+        let theme = Theme::dark();
+        // Roles the chrome uses, exactly as the D-0021 palette spells them.
+        assert_eq!(theme.pasteboard, N0.linear());
+        assert_eq!(theme.app, N1.linear());
+        assert_eq!(theme.panel, N2.linear());
+        assert_eq!(theme.raised, N3.linear());
+        assert_eq!(theme.control, N4.linear());
+        assert_eq!(theme.control_hover, N5.linear());
+        assert_eq!(theme.control_pressed, N6.linear());
+        assert_eq!(theme.hairline, N6.linear());
+        assert_eq!(theme.border, N5.linear());
+        assert_eq!(theme.text, N10.linear());
+        assert_eq!(theme.text_body, N9.linear());
+        assert_eq!(theme.text_muted, N8.linear());
+        assert_eq!(theme.text_disabled, N7.linear());
+        assert_eq!(theme.accent, ACCENT.linear());
+        assert_eq!(theme.accent_hover, ACCENT_HOVER.linear());
+        assert_eq!(theme.selection, ACCENT.alpha(0.16));
+        assert_eq!(theme.hover_outline, ACCENT.alpha(0.55));
+        assert_eq!(theme.danger, DANGER.linear());
+        assert_eq!(theme.danger_soft, DANGER.alpha(0.14));
+        assert_eq!(theme.warning, WARNING.linear());
+        assert_eq!(theme.success, SUCCESS.linear());
+        assert_eq!(theme.keyframe, KEYFRAME.linear());
+        assert_eq!(theme.track_bar, N5.linear());
+        assert_eq!(theme.track_bar_selected, ACCENT.alpha(0.42));
+        assert_eq!(theme.track_bar_hidden, N5.linear());
+        assert_eq!(theme.sub_row, N1.linear());
+        assert_eq!(theme.timeline_curve, KEYFRAME.alpha(0.6));
+        assert_eq!(theme.shadow, BLACK.alpha(0.45));
+        assert_eq!(theme.tooltip, N4.linear());
+        assert_eq!(theme.row_hover, WHITE.alpha(0.035));
+        // The structure (density, spacing, radii) comes from GUIMaker.
+        let guimaker = guimaker_theme();
+        assert_eq!(guimaker.density, guimaker::theme::Density::Compact);
+        assert_eq!(guimaker.radii.sm, size::RADIUS_SM);
+        assert_eq!(guimaker.radii.md, size::RADIUS_MD);
+        assert_eq!(guimaker.spacing(guimaker::theme::Spacing::S1), size::GRID);
+        assert_eq!(guimaker.spacing(guimaker::theme::Spacing::S3), size::PAD);
     }
 }

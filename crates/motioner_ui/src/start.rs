@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use crate::layout::Rect;
 use crate::paint::Painter;
 use crate::text::{Align, TextStyle};
-use crate::text_edit::{EditKey, TextEdit};
+use crate::text_field::{EditKey, TextEdit};
 use crate::theme::{size, type_scale, Metrics, Theme};
 use crate::widgets::Interaction;
 

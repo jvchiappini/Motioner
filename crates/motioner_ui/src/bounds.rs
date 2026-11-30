@@ -11,9 +11,68 @@
 //! Text measurement needs the engine font, so it is passed in as a closure;
 //! the tests use a fixed-width stand-in.
 
+use ferrous_2d::picking::{
+    Aabb as PickAabb, FillRule, PickId, PickItem, PickScene, PickShape, PickStroke,
+};
+use ferrous_renderer::glam::{Affine2 as GlamAffine2, Vec2 as GlamVec2};
 use motioner_core::{Document, NodeContent, NodeId, TextAlign, Vec2};
 use motioner_eval::{Affine2, ItemShape, RenderItem, RenderPlan};
 use motioner_render::TextExtent;
+
+/// A composition point as the engine's picking expects it.
+fn glam_point(point: Vec2) -> GlamVec2 {
+    GlamVec2::new(point.x as f32, point.y as f32)
+}
+
+/// A composition transform as the engine's picking expects it.
+fn glam_affine(transform: Affine2) -> GlamAffine2 {
+    GlamAffine2::from_cols(
+        GlamVec2::new(transform.a as f32, transform.b as f32),
+        GlamVec2::new(transform.c as f32, transform.d as f32),
+        GlamVec2::new(transform.tx as f32, transform.ty as f32),
+    )
+}
+
+/// The engine pick shape of one item, from its local box.
+fn pick_shape(plan: &RenderPlan, item: &RenderItem, local: [f64; 4]) -> Option<PickShape> {
+    let [x0, y0, x1, y1] = local;
+    let bounds = PickAabb {
+        min: GlamVec2::new(x0 as f32, y0 as f32),
+        max: GlamVec2::new(x1 as f32, y1 as f32),
+    };
+    match item.shape {
+        ItemShape::Rect { width, height, .. } => {
+            Some(PickShape::rect(GlamVec2::new(width as f32, height as f32)))
+        }
+        ItemShape::Image { .. } => Some(PickShape::Image {
+            bounds,
+            alpha: None,
+        }),
+        ItemShape::Circle { radius, .. } => Some(PickShape::circle(radius as f32)),
+        ItemShape::Text { .. } => Some(PickShape::Text { bounds }),
+        ItemShape::Path { index } => {
+            let path = plan.path(index)?;
+            let points: Vec<GlamVec2> = path
+                .geometry
+                .flatten()
+                .into_iter()
+                .map(glam_point)
+                .collect();
+            let stroke = path
+                .paint
+                .stroke
+                .filter(|stroke| stroke.width > 0.0)
+                .map(|stroke| PickStroke::new(stroke.width as f32));
+            Some(PickShape::Path {
+                points,
+                closed: true,
+                filled: true,
+                fill_rule: FillRule::NonZero,
+                stroke,
+            })
+        }
+    }
+}
 
 /// An axis-aligned box in composition pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -132,22 +191,6 @@ pub fn node_bounds(
     bounds.is_valid().then_some(bounds)
 }
 
-fn inverse(t: Affine2) -> Option<Affine2> {
-    let det = t.determinant();
-    if !det.is_finite() || det.abs() < 1e-12 {
-        return None;
-    }
-    let inv = 1.0 / det;
-    Some(Affine2 {
-        a: t.d * inv,
-        b: -t.b * inv,
-        c: -t.c * inv,
-        d: t.a * inv,
-        tx: (t.c * t.ty - t.d * t.tx) * inv,
-        ty: (t.b * t.tx - t.a * t.ty) * inv,
-    })
-}
-
 /// The top-most node drawn under `point` (composition pixels), if any.
 #[must_use]
 pub fn hit_node(
@@ -171,26 +214,35 @@ pub fn hit_node_where(
     measure: &impl MeasureText,
     allow: impl Fn(NodeId) -> bool,
 ) -> Option<NodeId> {
-    plan.items().iter().rev().find_map(|item| {
+    // One engine pick scene per query: the canvas picks with the same affine,
+    // path-fill, stroke, text-bound and z-order rules the renderer draws with
+    // (Phase 4B), rather than a second hand-written walk.
+    let mut scene = PickScene::new();
+    let mut nodes = Vec::new();
+    for (index, item) in plan.items().iter().enumerate() {
         if item.opacity <= 0.0 || !allow(item.node) {
-            return None;
+            continue;
         }
-        let [x0, y0, x1, y1] = local_box(document, plan, item, measure)?;
-        let local = inverse(item.transform)?.apply(point);
-        let inside = match item.shape {
-            ItemShape::Circle { radius, .. } => {
-                local.x * local.x + local.y * local.y <= radius * radius
-            }
-            ItemShape::Path { index } => plan.path(index).is_some_and(|path| {
-                path.geometry.contains(local)
-                    || path.paint.stroke.is_some_and(|stroke| {
-                        stroke.width > 0.0 && path.geometry.near(local, stroke.width * 0.5 + 2.0)
-                    })
-            }),
-            _ => local.x >= x0 && local.x <= x1 && local.y >= y0 && local.y <= y1,
+        let Some(local) = local_box(document, plan, item, measure) else {
+            continue;
         };
-        inside.then_some(item.node)
-    })
+        let Some(shape) = pick_shape(plan, item, local) else {
+            continue;
+        };
+        let id = PickId::try_from(nodes.len()).ok()?;
+        let pick = PickItem::new(id, shape)
+            .transform(glam_affine(item.transform))
+            .z(i32::try_from(index).unwrap_or(i32::MAX));
+        scene.add(PickItem {
+            opacity: item.opacity as f32,
+            ..pick
+        });
+        nodes.push(item.node);
+    }
+    let mut hits = Vec::new();
+    // The 2 px tolerance matches the editor's old stroke slop.
+    scene.pick_all(glam_point(point), 2.0, &mut hits);
+    hits.first().and_then(|hit| nodes.get(hit.item).copied())
 }
 
 #[cfg(test)]
@@ -320,28 +372,6 @@ mod tests {
             hit_node(&document, &plan, Vec2::new(960.0, 500.0), &measure),
             None
         );
-    }
-
-    #[test]
-    fn inverse_round_trips() {
-        let t = Affine2::layer(
-            Vec2::new(10.0, 20.0),
-            33.0,
-            Vec2::new(2.0, 0.5),
-            Vec2::new(3.0, 4.0),
-        );
-        let p = Vec2::new(7.0, -2.0);
-        let back = inverse(t).unwrap().apply(t.apply(p));
-        assert!(close(back.x, p.x) && close(back.y, p.y));
-        assert!(inverse(Affine2 {
-            a: 0.0,
-            b: 0.0,
-            c: 0.0,
-            d: 0.0,
-            tx: 1.0,
-            ty: 1.0
-        })
-        .is_none());
     }
 
     const PATHS: &str = include_str!(concat!(

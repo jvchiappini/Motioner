@@ -305,4 +305,25 @@ mod tests {
             Viewport::new(0.0, 1080.0, area(0.0, 0.0, 900.0, 900.0), None, (0.0, 0.0)).is_none()
         );
     }
+
+    #[test]
+    fn the_canvas_maps_local_coordinates_the_same_at_any_dpi_scale() {
+        use crate::layout::{Layout, PanelSizes};
+        let mut drawn = Vec::new();
+        for scale in [1.0_f32, 1.5] {
+            let (w, h) = (1600.0 * scale, 900.0 * scale);
+            let layout = Layout::compute(w, h, scale, PanelSizes::default());
+            let view = Viewport::new(1920.0, 1080.0, layout.canvas, None, (0.0, 0.0)).unwrap();
+            let centre = view.to_composition(layout.canvas.center_x(), layout.canvas.center_y());
+            // Whole-pixel rounding of the drawn rectangle moves the centre by
+            // less than two composition pixels, at every scale.
+            assert!(
+                (centre.x - 960.0).abs() < 2.0 && (centre.y - 540.0).abs() < 2.0,
+                "scale {scale}: {centre:?}"
+            );
+            drawn.push(view.rect.w);
+        }
+        // The composition is drawn 1.5x larger in physical pixels at 1.5x.
+        assert!((drawn[1] / drawn[0] - 1.5).abs() < 0.05, "{drawn:?}");
+    }
 }

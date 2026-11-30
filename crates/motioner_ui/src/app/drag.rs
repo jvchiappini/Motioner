@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use motioner_core::{OverrideValue, Property, Vec2};
 
-use super::pointer::{span, Drag, GizmoDrag, CLICK_SLOP, SNAP_PX};
+use super::pointer::{span, Drag, GizmoDrag, SNAP_PX};
 use super::PreviewApp;
 use crate::command::{Command, KeySpec, Panel as PanelId, Time};
 use crate::editor::channel_name;
@@ -19,6 +19,8 @@ use crate::timeline_model::RowKind;
 impl PreviewApp {
     #[allow(clippy::too_many_lines)] // one arm per drag kind
     pub(super) fn on_drag(&mut self, layout: &Layout, at: (f32, f32), modifiers: Modifiers) {
+        // GUIMaker's injected drag threshold is Motioner's 3 px click slop.
+        let threshold = self.pointer.click_slop();
         let Some(mut drag) = self.pointer.drag.take() else {
             return;
         };
@@ -55,7 +57,7 @@ impl PreviewApp {
                 moved,
             } => {
                 let dx = at.0 - *start_x;
-                if dx.abs() > CLICK_SLOP {
+                if dx.abs() > threshold {
                     *moved = true;
                 }
                 if *moved {
@@ -131,7 +133,7 @@ impl PreviewApp {
                 *last = at;
             }
             Drag::Asset { last, moved, .. } => {
-                if (at.0 - last.0).abs() > CLICK_SLOP || (at.1 - last.1).abs() > CLICK_SLOP {
+                if (at.0 - last.0).abs() > threshold || (at.1 - last.1).abs() > threshold {
                     *moved = true;
                 }
                 *last = at;
@@ -195,7 +197,7 @@ impl PreviewApp {
                 moved,
                 ..
             } => {
-                if (at.0 - start.0).abs() > CLICK_SLOP || (at.1 - start.1).abs() > CLICK_SLOP {
+                if (at.0 - start.0).abs() > threshold || (at.1 - start.1).abs() > threshold {
                     *moved = true;
                 }
                 *current = at;

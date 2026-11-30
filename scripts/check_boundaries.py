@@ -18,8 +18,10 @@ application or the test kit. `motioner_app` may depend on `motioner_ui`.
 renderer, I/O, UI, tools or application. `motioner_tools` orchestrates the
 document, DSL, evaluator, renderer, I/O and analysis, but never the UI,
 application or test kit.
-egui and eframe stay forbidden for every crate. `motioner_ui` may use
-`guimaker` for the one shared icon set (Phase 6); no other crate may.
+egui and eframe stay forbidden for every crate. `motioner_ui` is the one
+crate that may use `guimaker*` (`guimaker`, `guimaker_ferrous`, ...) for any
+use: the controllers, the theme, the text editor and the canvas (D-0064,
+prompt 15 Phase 10). No other crate may.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ FORBIDDEN_PREFIXES = ("wgpu", "ferrous_", "ferrous", "egui", "guimaker", "eframe
 
 ALLOWED_PREFIXES = {
     "motioner_render": ("wgpu", "ferrous"),
-    # `guimaker` is allowed only for the shared vector icon set (prompt 15 P6).
+    # `guimaker*` is allowed for any use in the editor UI (D-0064).
     "motioner_ui": ("wgpu", "ferrous", "guimaker"),
 }
 

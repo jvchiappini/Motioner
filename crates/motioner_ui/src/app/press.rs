@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use motioner_core::{Frame, OverrideValue, Vec2};
 
-use super::pointer::{Drag, GizmoDrag, DOUBLE_CLICK};
+use super::pointer::{Drag, GizmoDrag};
 use super::PreviewApp;
 use crate::command::{Command, KeySpec, Time};
 use crate::editor::channel_name;
@@ -24,11 +24,7 @@ impl PreviewApp {
         modifiers: Modifiers,
         now: Instant,
     ) {
-        let double = self
-            .pointer
-            .last_click
-            .is_some_and(|(when, hit)| hit == hover && when.elapsed() < DOUBLE_CLICK);
-        self.pointer.last_click = Some((now, hover));
+        let double = self.pointer.begin_press(hover, at, now);
         self.pointer.pressed = hover;
         if self.editing.is_some() {
             // Clicking elsewhere commits the field being typed in.

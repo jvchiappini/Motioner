@@ -1736,4 +1736,20 @@ mod tests {
         assert!((left.w - 100.0).abs() < f32::EPSILON && right.is_empty());
         assert!(Rect::new(0.0, 0.0, -5.0, 3.0).is_empty());
     }
+
+    #[test]
+    fn the_canvas_is_the_fallback_and_chrome_wins() {
+        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let canvas = layout.canvas;
+        assert_eq!(
+            layout.hit(canvas.center_x(), canvas.center_y(), 0, 0.0, 0.0),
+            Some(Hit::Canvas)
+        );
+        // A point inside a panel is chrome, never the canvas.
+        let body = layout.inspector.body;
+        assert_ne!(
+            layout.hit(body.center_x(), body.center_y(), 0, 0.0, 0.0),
+            Some(Hit::Canvas)
+        );
+    }
 }

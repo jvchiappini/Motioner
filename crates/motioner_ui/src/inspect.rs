@@ -16,7 +16,7 @@ use motioner_core::{
 use motioner_eval::sample;
 
 use crate::layout::Rect;
-use crate::text_edit::TextEdit;
+use crate::text_field::TextEdit;
 use crate::theme::{size, Metrics};
 
 /// Which axis of a vector property a field edits.

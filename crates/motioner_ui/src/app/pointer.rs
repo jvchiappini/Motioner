@@ -7,6 +7,9 @@
 use std::time::Instant;
 
 use ferrous_engine::{AppContext, CursorIcon, MouseButton};
+use ferrous_renderer::glam::Vec2 as GlamVec2;
+use guimaker::input::gesture::{GestureConfig, GestureRecognizer};
+use guimaker::input::PointerButton;
 use motioner_core::{Frame, Vec2};
 
 use super::{modifiers, PreviewApp};
@@ -17,12 +20,15 @@ use crate::inspect::{self, FieldTarget};
 use crate::layout::{Hit, Layout, PanelSizes, Rect, Splitter};
 use crate::x_to_frame;
 
-/// Two clicks on the same target within this window are a double click.
-pub(super) const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(420);
-/// Pointer travel below this is a click, not a scrub.
-pub(super) const CLICK_SLOP: f32 = 3.0;
 /// Snap threshold in screen pixels.
 pub(super) const SNAP_PX: f64 = 6.0;
+
+/// Motioner's click and drag tunables (D-0064): the same 420 ms double-click
+/// window and 3 px click slop the editor has always used, injected into
+/// `GUIMaker`'s recognizer so the behaviour does not move.
+fn gesture_config() -> GestureConfig {
+    GestureConfig::from_platform(420.0, 3.0, 3.0)
+}
 
 /// An in-progress pointer drag.
 pub(super) enum Drag {
@@ -148,7 +154,13 @@ pub(super) struct Pointer {
     pub(super) drag: Option<Drag>,
     pub(super) hover_since: Instant,
     cursor: CursorIcon,
-    pub(super) last_click: Option<(Instant, Option<Hit>)>,
+    /// `GUIMaker`'s click, double-click and drag-threshold state (D-0064).
+    gestures: GestureRecognizer,
+    /// The target of the previous press, so a repeat click only counts as a
+    /// double click on the same target (`GUIMaker` counts positions, not hits).
+    previous_press_hit: Option<Hit>,
+    /// The instant the injected gesture clock started.
+    epoch: Instant,
 }
 
 impl Pointer {
@@ -159,8 +171,47 @@ impl Pointer {
             drag: None,
             hover_since: Instant::now(),
             cursor: CursorIcon::Default,
-            last_click: None,
+            gestures: GestureRecognizer::new(gesture_config()),
+            previous_press_hit: None,
+            epoch: Instant::now(),
         }
+    }
+
+    /// Milliseconds since the gesture clock started.
+    fn now_ms(&self, now: Instant) -> f64 {
+        now.duration_since(self.epoch).as_secs_f64() * 1000.0
+    }
+
+    /// Feeds a press to the recognizer and reports whether it continues a
+    /// click sequence on the same target (a double or triple click).
+    pub(super) fn begin_press(&mut self, hit: Option<Hit>, at: (f32, f32), now: Instant) -> bool {
+        let now_ms = self.now_ms(now);
+        self.gestures
+            .pointer_down(GlamVec2::new(at.0, at.1), PointerButton::Primary, now_ms);
+        let double = self.gestures.has_click_sequence() && self.previous_press_hit == hit;
+        self.previous_press_hit = hit;
+        double
+    }
+
+    /// Feeds the release to the recognizer, completing the click sequence.
+    pub(super) fn end_press(&mut self, at: (f32, f32), now: Instant) {
+        let now_ms = self.now_ms(now);
+        let _ = self
+            .gestures
+            .pointer_up(GlamVec2::new(at.0, at.1), PointerButton::Primary, now_ms);
+    }
+
+    /// Feeds a pointer move to the recognizer so its drag threshold advances.
+    pub(super) fn pointer_moved(&mut self, at: (f32, f32), now: Instant) {
+        let now_ms = self.now_ms(now);
+        let _ = self
+            .gestures
+            .pointer_moved(GlamVec2::new(at.0, at.1), now_ms);
+    }
+
+    /// The drag threshold in logical pixels (Motioner's 3 px click slop).
+    pub(super) fn click_slop(&self) -> f32 {
+        self.gestures.config().drag_threshold
     }
 
     /// The marquee rectangle while box-selecting.
@@ -234,6 +285,7 @@ impl PreviewApp {
     pub(super) fn handle_pointer(&mut self, ctx: &mut AppContext<'_>, layout: &Layout) {
         let now = Instant::now();
         let (mx, my) = ctx.input.mouse_pos_f32();
+        self.pointer.pointer_moved((mx, my), now);
         let hover = self.hover_at(layout, mx, my);
         if self.pointer.drag.is_none() && hover != self.pointer.hover {
             self.pointer.hover = hover;
@@ -260,6 +312,7 @@ impl PreviewApp {
             self.on_drag(layout, (mx, my), modifiers);
         }
         if ctx.input.button_just_released(MouseButton::Left) {
+            self.pointer.end_press((mx, my), now);
             self.on_release(layout, hover);
         }
         if ctx.input.button_just_released(MouseButton::Middle) {
@@ -667,5 +720,36 @@ impl PreviewApp {
             ) => CursorIcon::Pointer,
             _ => CursorIcon::Default,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn the_gesture_config_keeps_motioners_thresholds() {
+        let pointer = Pointer::new();
+        assert!((pointer.click_slop() - 3.0).abs() < f32::EPSILON);
+        let config = pointer.gestures.config();
+        assert!((config.multi_click_ms - 420.0).abs() < f64::EPSILON);
+        assert!((config.multi_click_distance - 3.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_repeat_press_within_the_window_is_a_double_click() {
+        let mut pointer = Pointer::new();
+        let base = pointer.epoch;
+        assert!(!pointer.begin_press(None, (10.0, 10.0), base));
+        pointer.end_press((10.0, 10.0), base + Duration::from_millis(50));
+        assert!(pointer.begin_press(None, (10.0, 10.0), base + Duration::from_millis(200)));
+        pointer.end_press((10.0, 10.0), base + Duration::from_millis(250));
+        // A third press inside the window is still a repeat.
+        assert!(pointer.begin_press(None, (10.0, 10.0), base + Duration::from_millis(400)));
+        pointer.end_press((10.0, 10.0), base + Duration::from_millis(410));
+        // After 420 ms it is a fresh click.
+        assert!(!pointer.begin_press(None, (10.0, 10.0), base + Duration::from_millis(900)));
     }
 }

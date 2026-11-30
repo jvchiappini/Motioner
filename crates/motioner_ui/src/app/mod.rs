@@ -38,7 +38,7 @@ use crate::inspect::{self, Editing, FieldTarget};
 use crate::layout::{Hit, Layout, Rect, TopBarToggle, TransportButton};
 use crate::paint::Painter;
 use crate::panels::{self, OrphanRow, Stats, TooltipRequest, View};
-use crate::text_edit::{EditKey, TextEdit};
+use crate::text_field::{EditKey, TextEdit};
 use crate::theme::Theme;
 use crate::timeline_model;
 use crate::watch_worker::WatchWorker;
