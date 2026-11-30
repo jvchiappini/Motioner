@@ -1,9 +1,52 @@
 ---
-actualizado: 2026-11-27
+actualizado: 2026-11-30
 actualizado_por: agente
 version_schema: 1
 ---
 # Context memory (maintained by the agent)
+
+## Phases 10-12 (prompt 15, 2026-11-30)
+
+Reviewer session. Phases 10–12 of prompt 15. **No commits**; the reviewer
+commits. Engine dev clone on `feat/guimaker` at `e3452e2` with uncommitted
+changes (G-0014, roadmap, mkdocs, decisions README, a `#[doc]` backtick in
+`guimaker_gallery/src/host.rs:1045`, the new `crates/guimaker_designer`).
+Motioner at `68bf9c2` (the detached baseline was built from a temporary
+worktree and removed) with the Phase 10 working-tree changes. `engine/ferrous`
+untouched.
+
+**Phase 10.** G-0014 (the 90 ms fades are design). Motioner D-0064: gestures via
+GUIMaker `GestureRecognizer` (`GestureConfig::from_platform(420,3,3)`),
+`text_edit.rs` deleted in favour of `text_field.rs` over `TextEditor`, theme
+from a GUIMaker `Theme` with exact D-0021 roles, canvas selection through
+`ferrous_2d::picking` (`PickScene`). Boundaries allow `guimaker*` only in
+`motioner_ui` (+4 tests). Motioner gate green in place (fmt, boundaries,
+encoding, machete crates, clippy -D, full workspace tests, rustdoc, validate,
+refs). `cargo test --workspace` first failed on four stale test binaries from
+the deleted `Motioner-gate` worktree (`env!(CARGO_MANIFEST_DIR)`); recompiling
+them fixed it and no golden changed. Measured against `68bf9c2` (release, back
+to back, 5 runs): startup first present 450.87 → 450.53 ms; idle start CPU
+1.747 [1.501-2.058] → 1.849 [1.655-2.056] %, editor 2.11 [1.649-2.309] →
+1.956 [1.848-2.208] %; frames 2 drawn / 1 presented / 1 after first, both. No
+>10 % regression. Captures `Motioner/out/ui/p15-10-now-{start,editor}-*.png`
+(1280×800 and 1920×1080, scale 1 and 1.5). Handoff
+`Motioner/docs/frontend-handoff.md`.
+
+**Phase 11.** New `FerrousEngine/crates/guimaker_designer`: token-only
+`design` tree, deterministic `Element` builder `codegen`, `ui` (palette, live
+preview, inspector, code panel); three reference views in
+`src/generated_views.rs` (byte-equal to `codegen::module`, compiled both as a
+lib module and as an example target); tests for render equality and a lint-clean
+designer screen. Shot `FerrousEngine/out/shots/p15-11-designer.png`. Gate green
+for the four GUIMaker crates (fmt, pedantic clippy `--no-deps`, tests incl. 119
+gallery, rustdoc `-D`, machete). Backlog T-GUI-0002..0007, T-ARCH-0008,
+T-PERF-0006. Deferred 9D-C items in the roadmap.
+
+**Disk.** Deleted only `FerrousEngine/target/debug` and
+`FerrousEngine/bench/guimaker_compare/target/debug` (approved): C: 3.34 → 37.9
+GB after. The baseline worktree was removed (`git worktree remove --force` +
+`prune`); C: 35.95 GB after it, then the GUIMaker gate build; see the report for
+the final figure.
 
 ## Phase 9D Part B (2026-11-30)
 
