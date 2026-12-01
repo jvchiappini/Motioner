@@ -56,9 +56,14 @@ before guessing.
 
 ## What is still hand-placed (and where)
 
-- `motioner_ui/src/layout.rs:665` — `Layout::compute` builds every panel
-  rectangle, the timeline ruler and the hit enum (`layout.rs:354`). This is the
-  main target of the rewrite.
+- ~~`motioner_ui/src/layout.rs` — `Layout::compute`~~ — **done (T-GUI-0002
+  step 2)**: `shell::view` is the editor's app shell on GUIMaker (top bar,
+  layers / canvas / inspector row, full-width timeline, status bar, dividers;
+  the dragged panel sizes are `SizeSpec::Resized`). `Layout::from_shell` reads
+  the shell's keyed areas and controls back; the panel bodies, the timeline's
+  inner strips and the hit enum are still Motioner's until step 3. The top bar
+  and the status bar are painted by GUIMaker; their clicks still go through
+  the editor's hit testing (the rects come from the shell).
 - ~~`motioner_ui/src/start.rs` — `StartLayout::compute`~~ — **done
   (T-GUI-0002 step 1)**: the start screen and the New project dialog are a
   GUIMaker view (`start::view`) hosted by `gui::GuiSurface`; no position or
