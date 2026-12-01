@@ -1161,7 +1161,7 @@ mod tests {
         let mut expanded = BTreeSet::new();
         expanded.insert(group);
         let model = TimelineRows::compute(&document, &outline, &expanded, false);
-        let window = Layout::compute(1600.0, 900.0, 1.0, crate::layout::PanelSizes::default());
+        let window = Layout::for_window(1600.0, 900.0, 1.0, crate::layout::PanelSizes::default());
         let rows = layout(&model, &window, 0.0);
         // Rows are virtualised: only what intersects the track area is laid out.
         assert!(!rows.rows.is_empty());

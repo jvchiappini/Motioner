@@ -312,7 +312,7 @@ mod tests {
         let mut drawn = Vec::new();
         for scale in [1.0_f32, 1.5] {
             let (w, h) = (1600.0 * scale, 900.0 * scale);
-            let layout = Layout::compute(w, h, scale, PanelSizes::default());
+            let layout = Layout::for_window(w, h, scale, PanelSizes::default());
             let view = Viewport::new(1920.0, 1080.0, layout.canvas, None, (0.0, 0.0)).unwrap();
             let centre = view.to_composition(layout.canvas.center_x(), layout.canvas.center_y());
             // Whole-pixel rounding of the drawn rectangle moves the centre by

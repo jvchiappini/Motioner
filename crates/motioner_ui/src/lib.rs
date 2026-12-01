@@ -58,6 +58,7 @@ mod paint;
 mod panels;
 mod properties;
 mod session;
+mod shell;
 mod start;
 mod text;
 mod text_field;

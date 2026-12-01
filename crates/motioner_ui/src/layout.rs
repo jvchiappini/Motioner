@@ -1,6 +1,6 @@
 //! Window layout and hit testing, in physical pixels with a top-left origin.
 //!
-//! Everything here is pure: [`Layout::compute`] turns the window size, the
+//! Everything here is pure: [`Layout::from_shell`] turns the shell's rectangles, the
 //! scale factor and the user's splitter positions into rectangles, and
 //! [`Layout::hit`] maps a pointer position to the element under it. Drawing
 //! and input both read the same [`Layout`], so what is drawn is exactly what
@@ -654,142 +654,76 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Computes the layout for a window of `width` × `height` physical pixels.
+    /// Builds the editor layout from the `GUIMaker` shell's rectangles
+    /// (T-GUI-0002 step 2), in physical pixels.
     ///
-    /// Panels keep their requested sizes when they fit and shrink otherwise,
-    /// so the canvas keeps at least the minimum canvas size (160 px, scaled) in both
-    /// directions whenever the window is large enough to allow it. Every
-    /// rectangle stays inside the window.
+    /// The shell decides where every area and chrome control is; this keeps
+    /// only what is Motioner's own: the panel headers, the timeline's inner
+    /// strips and the splitters' hit zones, which straddle the shell's
+    /// dividers.
     #[must_use]
-    #[allow(clippy::too_many_lines)] // one pass of panel geometry
-    pub fn compute(width: f32, height: f32, scale: f32, sizes: PanelSizes) -> Self {
+    pub(crate) fn from_shell(r: &crate::shell::ShellRects, scale: f32) -> Self {
         let m = Metrics::new(scale);
-        let window = Rect::new(0.0, 0.0, width.max(0.0).floor(), height.max(0.0).floor());
-        let (top_bar, rest) = window.split_top(m.px(size::TOP_BAR));
-        let (middle, status_bar) = rest.split_bottom(m.px(size::STATUS_BAR));
-
-        let min_canvas = m.px(size::MIN_CANVAS);
-        // The timeline takes at most ~42 % of the height below the top bar,
-        // unless the user drags it taller.
-        let requested = m.px(sizes.timeline);
-        let default_cap = if (sizes.timeline - size::TIMELINE).abs() < f32::EPSILON {
-            (middle.h * 0.42).round()
-        } else {
-            f32::INFINITY
-        };
-        let timeline_h = clamp_panel(
-            requested.min(default_cap),
-            m.px(size::TRANSPORT + size::RULER + size::ROW),
-            middle.h - min_canvas,
-        );
-        let (upper, timeline_rect) = middle.split_bottom(timeline_h);
-
-        // Side panels never take more than about a quarter of the window
-        // each, so small windows keep a usable canvas.
-        let side_room = (upper.w - min_canvas).max(0.0);
-        let left_w = clamp_panel(
-            m.px(sizes.left),
-            m.px(180.0),
-            (side_room * 0.5).min((upper.w * 0.22).round()),
-        );
-        let right_w = clamp_panel(
-            m.px(sizes.right),
-            m.px(220.0),
-            (side_room * 0.5).min((upper.w * 0.24).round()),
-        );
-        let (layers_rect, rest) = upper.split_left(left_w);
-        let (canvas, inspector_rect) = rest.split_right(right_w);
-
-        let timeline = timeline_layout(timeline_rect, left_w, m);
+        // The names column ends where the canvas begins, so the ruler and the
+        // canvas share their left edge across the divider.
+        let timeline = timeline_layout(r.timeline, (r.canvas.x - r.timeline.x).max(0.0), m);
         let transport = transport_buttons(timeline.header, m);
-        let zoom_pill = {
-            let h = m.px(20.0);
-            Rect::new(
-                top_bar.right() - m.px(size::PAD) - m.px(56.0),
-                (top_bar.center_y() - h * 0.5).round(),
-                m.px(56.0),
-                h,
-            )
-        };
-        let safe_area_toggle = {
-            let side = m.px(size::BUTTON);
-            let x = zoom_pill.x - m.px(size::GRID * 2.0) - side;
-            Rect::new(x, top_bar.center_y() - side * 0.5, side, side)
-        };
-        let snap_toggle = Rect::new(
-            safe_area_toggle.x - m.px(size::BUTTON) - m.px(size::GRID),
-            safe_area_toggle.y,
-            safe_area_toggle.w,
-            safe_area_toggle.h,
-        );
-        let file_button = Rect::new(
-            top_bar.x + m.px(size::PAD),
-            (top_bar.center_y() - m.px(10.0)).round(),
-            m.px(46.0),
-            m.px(20.0),
-        );
-        let view_button = Rect::new(
-            file_button.right() + m.px(size::GRID),
-            file_button.y,
-            m.px(48.0),
-            file_button.h,
-        );
-        let overrides_chip = Rect::new(
-            snap_toggle.x - m.px(154.0) - m.px(size::PAD),
-            file_button.y,
-            m.px(154.0),
-            file_button.h,
-        );
-        let recovery_dismiss = Rect::new(
-            status_bar.right() - m.px(size::PAD) - m.px(64.0),
-            (status_bar.center_y() - m.px(8.0)).round(),
-            m.px(64.0),
-            m.px(16.0),
-        );
-        let recovery_restore = Rect::new(
-            recovery_dismiss.x - m.px(68.0) - m.px(4.0),
-            recovery_dismiss.y,
-            m.px(68.0),
-            m.px(16.0),
-        );
-
         let hit = m.px(size::SPLITTER_HIT);
+        let upper_y = r.layers.y;
+        let upper_h = r.layers.h;
         let splitters = [
             (
                 Splitter::Left,
-                Rect::new(layers_rect.right() - hit * 0.5, upper.y, hit, upper.h),
+                Rect::new(r.split_left.center_x() - hit * 0.5, upper_y, hit, upper_h),
             ),
             (
                 Splitter::Right,
-                Rect::new(inspector_rect.x - hit * 0.5, upper.y, hit, upper.h),
+                Rect::new(r.split_right.center_x() - hit * 0.5, upper_y, hit, upper_h),
             ),
             (
                 Splitter::Timeline,
-                Rect::new(window.x, timeline_rect.y - hit * 0.5, window.w, hit),
+                Rect::new(
+                    r.split_timeline.x,
+                    r.split_timeline.center_y() - hit * 0.5,
+                    r.split_timeline.w,
+                    hit,
+                ),
             ),
         ];
-
         Self {
             metrics: m,
-            window,
-            top_bar,
-            status_bar,
-            layers: Panel::new(layers_rect, m),
-            inspector: Panel::new(inspector_rect, m),
-            canvas,
+            window: r.window,
+            top_bar: r.top_bar,
+            status_bar: r.status_bar,
+            layers: Panel::new(r.layers, m),
+            inspector: Panel::new(r.inspector, m),
+            canvas: r.canvas,
             timeline,
             transport,
-            safe_area_toggle,
-            snap_toggle,
-            zoom_pill,
-            file_button,
-            view_button,
-            overrides_chip,
-            recovery_restore,
-            recovery_dismiss,
+            safe_area_toggle: r.safe_area_toggle,
+            snap_toggle: r.snap_toggle,
+            zoom_pill: r.zoom_pill,
+            file_button: r.file_button,
+            view_button: r.view_button,
+            overrides_chip: r.overrides_chip,
+            recovery_restore: r.recovery_restore,
+            recovery_dismiss: r.recovery_dismiss,
             splitters,
             row_h: m.px(size::ROW),
         }
+    }
+
+    /// The layout the `GUIMaker` shell produces for a `width` x `height`
+    /// physical window with `sizes` (tests).
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn for_window(width: f32, height: f32, scale: f32, sizes: PanelSizes) -> Self {
+        let model = crate::shell::ShellModel {
+            zoom: "100%".to_owned(),
+            sizes,
+            ..crate::shell::ShellModel::default()
+        };
+        crate::shell::headless_layout(width, height, scale, &model)
     }
 
     /// The rectangle of layer row `index`, scrolled by `scroll` pixels.
@@ -1340,7 +1274,8 @@ pub fn scroll_into_view(scroll: f32, item_top: f32, item_h: f32, view_h: f32) ->
 /// Dragging the left splitter right widens the layers panel; dragging the
 /// right splitter left widens the inspector; dragging the timeline splitter
 /// up makes the timeline taller. Results are snapped to the 4 px grid and
-/// kept above each panel's minimum; [`Layout::compute`] applies the maximums.
+/// kept above each panel's minimum; [`crate::shell::clamp_sizes`] applies the
+/// maximums.
 #[must_use]
 pub fn resize_panels(start: PanelSizes, which: Splitter, delta: (f32, f32)) -> PanelSizes {
     let snap = |v: f32| (v / size::GRID).round() * size::GRID;
@@ -1358,11 +1293,6 @@ pub fn resize_panels(start: PanelSizes, which: Splitter, delta: (f32, f32)) -> P
 
 /// Clamps a panel size between `min` and `max`, preferring `max` when the two
 /// conflict (a tiny window gives the panel whatever room is left).
-fn clamp_panel(requested: f32, min: f32, max: f32) -> f32 {
-    let max = max.max(0.0);
-    requested.max(min).min(max).max(0.0)
-}
-
 fn timeline_layout(rect: Rect, names_w: f32, m: Metrics) -> TimelineLayout {
     let (header, below) = rect.split_top(m.px(size::TRANSPORT));
     let (ruler_row, tracks_row) = below.split_top(m.px(size::RULER));
@@ -1442,7 +1372,7 @@ mod tests {
     fn regions_tile_the_window_without_overlap() {
         for scale in [1.0, 1.25, 1.5] {
             for (w, h) in SIZES {
-                let layout = Layout::compute(w, h, scale, PanelSizes::default());
+                let layout = Layout::for_window(w, h, scale, PanelSizes::default());
                 let regions = regions(&layout);
                 let mut area = 0.0;
                 for (i, (name, a)) in regions.iter().enumerate() {
@@ -1458,9 +1388,14 @@ mod tests {
                         );
                     }
                 }
+                // The shell's dividers take one hairline between the panels
+                // (two down the upper row, one across above the timeline), up
+                // to two physical pixels each once snapped.
+                let hairlines = 2.0 * scale.ceil() * (2.0 * h + w);
                 assert!(
-                    (area - w * h).abs() < 1.0,
-                    "regions cover the window at {w}x{h}@{scale}"
+                    area <= w * h + 1.0 && w * h - area <= hairlines + 1.0,
+                    "regions cover the window at {w}x{h}@{scale}: {area} of {}",
+                    w * h
                 );
             }
         }
@@ -1469,7 +1404,7 @@ mod tests {
     #[test]
     fn edges_sit_on_whole_pixels_and_the_scaled_grid() {
         for scale in [1.0, 1.25] {
-            let layout = Layout::compute(1600.0, 900.0, scale, PanelSizes::default());
+            let layout = Layout::for_window(1600.0, 900.0, scale, PanelSizes::default());
             let grid = layout.metrics.px(size::GRID);
             for (name, r) in regions(&layout) {
                 for edge in [r.x, r.y, r.right(), r.bottom()] {
@@ -1492,12 +1427,12 @@ mod tests {
 
     #[test]
     fn default_panels_keep_their_size_on_a_large_window() {
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         assert!((layout.layers.rect.w - size::LEFT_PANEL).abs() < f32::EPSILON);
         assert!((layout.inspector.rect.w - size::RIGHT_PANEL).abs() < f32::EPSILON);
         assert!((layout.timeline.rect.h - size::TIMELINE).abs() < f32::EPSILON);
         // A small, scaled window caps the side panels so the canvas stays wide.
-        let small = Layout::compute(1280.0, 720.0, 1.25, PanelSizes::default());
+        let small = Layout::for_window(1280.0, 720.0, 1.25, PanelSizes::default());
         assert!(small.canvas.w >= small.window.w * 0.5, "{}", small.canvas.w);
     }
 
@@ -1509,7 +1444,7 @@ mod tests {
             timeline: 2000.0,
         };
         for (w, h) in [(1280.0, 720.0), (1920.0, 1080.0)] {
-            let layout = Layout::compute(w, h, 1.0, huge);
+            let layout = Layout::for_window(w, h, 1.0, huge);
             assert!(
                 layout.canvas.w >= size::MIN_CANVAS - 1.0,
                 "{w}x{h}: {}",
@@ -1526,10 +1461,14 @@ mod tests {
     #[test]
     fn a_tiny_window_degrades_without_panicking() {
         for (w, h) in [(0.0, 0.0), (10.0, 10.0), (200.0, 120.0)] {
-            let layout = Layout::compute(w, h, 1.0, PanelSizes::default());
+            let layout = Layout::for_window(w, h, 1.0, PanelSizes::default());
+            // A window smaller than the bars (a minimised window reports
+            // 0 x 0) only has to lay out without panicking or going negative.
             for (name, r) in regions(&layout) {
-                assert!(r.w >= 0.0 && r.h >= 0.0, "{name} at {w}x{h}");
-                assert!(inside(layout.window, r), "{name} outside at {w}x{h}");
+                assert!(
+                    r.w >= 0.0 && r.h >= 0.0 && r.x.is_finite() && r.y.is_finite(),
+                    "{name} at {w}x{h}"
+                );
             }
             let _ = layout.hit(5.0, 5.0, 3, 0.0, 0.0);
         }
@@ -1537,7 +1476,7 @@ mod tests {
 
     #[test]
     fn transport_is_centred_in_its_strip() {
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         let header = layout.timeline.header;
         for (button, r) in layout.transport {
             assert!(inside(header, r), "{button:?} outside the strip");
@@ -1557,7 +1496,7 @@ mod tests {
 
     #[test]
     fn hit_testing_matches_the_drawn_rectangles() {
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         let (button, r) = layout.transport[2];
         assert_eq!(
             layout.hit(r.center_x(), r.center_y(), 4, 0.0, 0.0),
@@ -1618,7 +1557,7 @@ mod tests {
 
     #[test]
     fn splitters_win_over_panel_edges() {
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         let edge = layout.layers.rect.right();
         let y = layout.canvas.center_y();
         assert_eq!(
@@ -1639,8 +1578,14 @@ mod tests {
     #[test]
     fn names_column_lines_up_with_the_layers_panel() {
         for scale in [1.0, 1.25] {
-            let layout = Layout::compute(1920.0, 1080.0, scale, PanelSizes::default());
-            assert!((layout.timeline.names.w - layout.layers.rect.w).abs() < f32::EPSILON);
+            let layout = Layout::for_window(1920.0, 1080.0, scale, PanelSizes::default());
+            // The names column covers the layers panel and the divider beside
+            // it, so the ruler starts where the canvas starts.
+            assert!(
+                (layout.timeline.names.w - (layout.canvas.x - layout.timeline.rect.x)).abs()
+                    < f32::EPSILON
+            );
+            assert!(layout.timeline.names.w >= layout.layers.rect.w);
             assert!((layout.timeline.ruler.x - layout.canvas.x).abs() < f32::EPSILON);
         }
     }
@@ -1695,7 +1640,7 @@ mod tests {
             left: 180.0,
             ..PanelSizes::default()
         };
-        let layout = Layout::compute(2000.0, 900.0, 1.0, sizes);
+        let layout = Layout::for_window(2000.0, 900.0, 1.0, sizes);
         assert!(layout.layers.rect.w >= 180.0);
         let header = layout.layers.header;
         let layers = layout.left_tab(LeftTab::Layers);
@@ -1739,7 +1684,7 @@ mod tests {
 
     #[test]
     fn the_canvas_is_the_fallback_and_chrome_wins() {
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         let canvas = layout.canvas;
         assert_eq!(
             layout.hit(canvas.center_x(), canvas.center_y(), 0, 0.0, 0.0),

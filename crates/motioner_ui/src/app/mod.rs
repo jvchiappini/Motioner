@@ -164,6 +164,12 @@ pub(crate) struct PreviewApp {
     /// start screen first paints. Boxed: a `GUIMaker` UI is large, and the app
     /// struct is built and moved on the main thread's stack.
     start_ui: Option<Box<crate::gui::GuiSurface<crate::start::StartMsg>>>,
+    /// The editor's app shell (T-GUI-0002 step 2): it lays the editor out and
+    /// paints its chrome. Boxed for the same reason as `start_ui`.
+    shell_ui: Option<Box<crate::gui::GuiSurface<crate::shell::ShellMsg>>>,
+    /// Allocations of the last outline and timeline paint, for the status
+    /// readout (only counted with the `alloc-count` feature).
+    chrome_allocations: std::cell::Cell<u64>,
     /// Whether the File menu is open.
     menu_open: bool,
     /// Whether the Add Layer menu is open.
@@ -447,6 +453,8 @@ impl PreviewApp {
             proxy_status: None,
             start,
             start_ui: None,
+            shell_ui: None,
+            chrome_allocations: std::cell::Cell::new(0),
             menu_open: false,
             add_menu_open: false,
             add_menu_hover: None,
@@ -865,13 +873,151 @@ impl PreviewApp {
         );
     }
 
-    fn relayout(&mut self, ctx: &AppContext<'_>) -> Layout {
-        let layout = Layout::compute(
-            ctx.window_size.0 as f32,
-            ctx.window_size.1 as f32,
-            self.scale(ctx),
-            self.editor.view().sizes,
+    /// The status bar's left side: a crash backup, the first error or
+    /// warning, or the all-clear.
+    fn status_line(&self) -> crate::shell::StatusLine {
+        use crate::shell::StatusLine;
+        let session = self.editor.session();
+        let diagnostics = session.diagnostics();
+        let warnings = session.warnings();
+        let more = |count: usize| {
+            if count > 1 {
+                format!("   (+{} more)", count - 1)
+            } else {
+                String::new()
+            }
+        };
+        if let Some(recovery) = self.recovery.as_ref() {
+            StatusLine::Recovery(format!(
+                "Crash detected: backup {} ({}) is newer",
+                recovery.name, recovery.detail
+            ))
+        } else if let Some(first) = diagnostics.first() {
+            StatusLine::Error(format!("{first}{}", more(diagnostics.len())))
+        } else if let Some(first) = warnings.first() {
+            StatusLine::Warning(format!("{first}{}", more(warnings.len())))
+        } else if session.document().is_some() {
+            StatusLine::Clean
+        } else {
+            StatusLine::Loading
+        }
+    }
+
+    /// The status bar's performance readout.
+    fn status_readout(&self, ctx: &AppContext<'_>) -> String {
+        use std::fmt::Write as _;
+        let mut readout = format!(
+            "Eval {:.2} ms   \u{00b7}   UI {:.0} fps   \u{00b7}   Dropped {}",
+            self.eval_ms, ctx.time.fps, self.dropped
         );
+        if crate::alloc::enabled() {
+            let _ = write!(
+                &mut readout,
+                "   \u{00b7}   Alloc {}",
+                self.chrome_allocations.get()
+            );
+        }
+        if self.editor.motion_blur_preview() && self.blur.last_ms() > 0.0 {
+            let _ = write!(
+                &mut readout,
+                "   \u{00b7}   Blur {:.0} ms",
+                self.blur.last_ms()
+            );
+        }
+        if self.video_bytes > 0 {
+            let _ = write!(
+                &mut readout,
+                "   \u{00b7}   Video {:.0} MB",
+                self.video_bytes as f64 / (1024.0 * 1024.0)
+            );
+        }
+        readout
+    }
+
+    /// Everything the shell shows, from the editor's state. The zoom comes
+    /// from the last painted frame's facts.
+    fn shell_model(&self, ctx: &AppContext<'_>, scale: f32) -> crate::shell::ShellModel {
+        use crate::shell::ShellModel;
+        let session = self.editor.session();
+        let file_name = session
+            .path()
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("untitled")
+            .to_owned();
+        let document = session.document();
+        let pills = document.map(|document| {
+            let comp = document.composition();
+            let rate = comp.frame_rate();
+            let fps = if rate.denominator() == 1 {
+                format!("{} fps", rate.numerator())
+            } else {
+                format!("{:.3} fps", rate.as_f64())
+            };
+            let seconds = comp.duration() as f64 / rate.as_f64();
+            [
+                format!("{} \u{00d7} {}", comp.width(), comp.height()),
+                fps,
+                format!("{seconds:.1} s"),
+            ]
+        });
+        // The canvas viewport of the last layout: the zoom does not depend on
+        // the shell's own geometry beyond the canvas size it already had.
+        let zoom = self
+            .layout
+            .as_ref()
+            .and_then(|layout| canvas::viewport(session, self.editor.view(), layout))
+            .map_or_else(
+                || "\u{2014}".to_owned(),
+                |view| format!("{:.0}%", view.scale * 100.0),
+            );
+        let diagnostics = session.diagnostics();
+        let status = self.status_line();
+        let readout = self.status_readout(ctx);
+        let overrides = self.editor.session().overrides().len();
+        let (w, h) = (
+            ctx.window_size.0 as f32 / scale,
+            ctx.window_size.1 as f32 / scale,
+        );
+        ShellModel {
+            file_name,
+            file_state: if diagnostics.is_empty() {
+                crate::shell::FileState::Ok
+            } else {
+                crate::shell::FileState::Error
+            },
+            pills,
+            motion_blur: self.editor.motion_blur_preview(),
+            proxy: self.proxy_status.clone(),
+            overrides: (overrides > 0).then_some((overrides, self.overrides_open)),
+            snap: self.editor.view().snap,
+            safe_area: self.editor.view().safe_area,
+            zoom,
+            open_menu: if self.menu_open {
+                crate::shell::OpenMenu::File
+            } else if self.view_menu_open {
+                crate::shell::OpenMenu::View
+            } else {
+                crate::shell::OpenMenu::None
+            },
+            status,
+            readout,
+            sizes: crate::shell::clamp_sizes(w, h, self.editor.view().sizes),
+        }
+    }
+
+    fn relayout(&mut self, ctx: &mut AppContext<'_>) -> Layout {
+        // T-GUI-0002 step 2: the `GUIMaker` shell lays the editor out; the
+        // layout is read back from its keyed areas and controls.
+        let scale = self.scale(ctx);
+        let model = self.shell_model(ctx, scale);
+        let surface = self
+            .shell_ui
+            .get_or_insert_with(|| Box::new(crate::gui::GuiSurface::new(crate::theme::ui_theme())));
+        surface.resize(ctx.window_size, scale);
+        let _ = surface.paint(&crate::shell::view(&model), ctx);
+        let rects = crate::shell::ShellRects::read(surface.ui(), scale);
+        let layout = Layout::from_shell(&rects, scale);
         self.layout = Some(layout);
         self.layout_inspector();
         self.layout_timeline();
@@ -1767,11 +1913,13 @@ impl PreviewApp {
     fn run_draw_ui(&mut self, dc: &mut DrawContext<'_, '_>) {
         let ctx = &mut *dc.ctx;
         let layout = self.layout.unwrap_or_else(|| {
-            Layout::compute(
+            let scale = self.scale(ctx);
+            let model = self.shell_model(ctx, scale);
+            crate::shell::headless_layout(
                 ctx.window_size.0 as f32,
                 ctx.window_size.1 as f32,
-                self.scale(ctx),
-                self.editor.view().sizes,
+                scale,
+                &model,
             )
         });
         let ui_fps = ctx.time.fps;
@@ -1843,9 +1991,6 @@ impl PreviewApp {
         self.file_name.clear();
         self.file_name.push_str(file_name);
         let facts = self.frame_facts(&layout);
-        let reload_pulse = self.last_reload.map_or(0.0, |at| {
-            1.0 - (at.elapsed().as_secs_f32() / RELOAD_PULSE.as_secs_f32()).min(1.0)
-        });
         let copied = self.copied_at.is_some_and(|at| at.elapsed() < COPIED_PULSE);
         let tooltip = self.tooltip(&layout);
         let (mouse_x, mouse_y) = ctx.input.mouse_pos_f32();
@@ -1884,15 +2029,12 @@ impl PreviewApp {
             playing: transport.is_playing(),
             looping: transport.looping(),
             diagnostics: editor.session().diagnostics(),
-            warnings: editor.session().warnings(),
             comp_rect: facts.comp_rect,
             zoom: facts.zoom,
             selection_bounds: canvas.selection,
             selection_size: canvas.size,
             hover_bounds: canvas.hover,
             safe_area: editor.view().safe_area,
-            motion_blur_preview: editor.motion_blur_preview(),
-            snap: editor.view().snap,
             guides: &self.guides,
             marquee: self.marquee,
             stats: Stats {
@@ -1902,11 +2044,8 @@ impl PreviewApp {
                 allocations: 0,
                 blur_ms: self.blur.last_ms(),
             },
-            video_bytes: self.video_bytes,
-            proxy_status: self.proxy_status.as_deref(),
             layer_scroll: self.scroll_px(PanelId::Layers),
             inspector_scroll: self.scroll_px(PanelId::Inspector),
-            reload_pulse,
             inspector: editor.inspector(),
             inspector_layout: &self.inspector_layout,
             editing: self.editing.as_ref(),
@@ -1926,9 +2065,7 @@ impl PreviewApp {
             show_shy: editor.show_shy(),
             graph: editor.graph(),
             retime_delta: self.pointer.retime_delta(),
-            menu_open: self.menu_open,
             menu_hover,
-            view_menu_open: self.view_menu_open,
             view_menu_hover: self.view_menu_hover,
             add_menu_open: self.add_menu_open,
             add_menu_hover,
@@ -1939,7 +2076,6 @@ impl PreviewApp {
             bake_offer: self.bake_offer,
             left_tab: self.left_tab,
             assets: &self.assets,
-            recovery: self.recovery.as_ref(),
             tooltip,
         };
 
@@ -1960,6 +2096,11 @@ impl PreviewApp {
                 target.invalidate_all();
             }
         }
+        // T-GUI-0002 step 2: the shell's chrome (bars, panel surfaces and
+        // dividers) goes first; the panels Motioner still paints go on top.
+        if let Some(surface) = self.shell_ui.as_mut() {
+            surface.draw_into(dc.gui, dc.font);
+        }
         self.panel_cache.begin_frame();
         let mut p = Painter::cached(
             dc.gui,
@@ -1973,7 +2114,6 @@ impl PreviewApp {
             let _span = ferrous_engine::startup::span("motioner: panels");
             panels::canvas::draw_overlays(&mut p, &view, self.started.elapsed().as_secs_f32());
             p.layer();
-            panels::top_bar::draw(&mut p, &view);
             // The counter covers exactly the outline (layers panel) and timeline
             // chrome, not the inspector, the composition paint or the GUI batch.
             let outline_before = crate::alloc::allocations();
@@ -1989,7 +2129,7 @@ impl PreviewApp {
             view.stats.allocations = outline_after
                 .saturating_sub(outline_before)
                 .saturating_add(timeline_after.saturating_sub(timeline_before));
-            panels::status::draw(&mut p, &view);
+            self.chrome_allocations.set(view.stats.allocations);
         }
         if self.file_drop_hover {
             draw_drop_hover(&mut p, &layout, mouse_x, mouse_y);
@@ -2138,6 +2278,10 @@ impl FerrousApp for PreviewApp {
             }
             return;
         }
+        let chrome_changed = self
+            .shell_ui
+            .as_mut()
+            .is_some_and(|surface| surface.event(event));
         let ferrous_engine::winit::event::WindowEvent::CursorMoved { .. } = event else {
             if matches!(
                 event,
@@ -2161,7 +2305,7 @@ impl FerrousApp for PreviewApp {
             return;
         };
         let hover = self.hover_at(&layout, mx, my);
-        if hover != self.pointer.hover {
+        if hover != self.pointer.hover || chrome_changed {
             // The highlight, cursor or the hovered canvas node changed.
             ferrous_core::frame_trace::record_input(Instant::now());
             ctx.request_redraw();
@@ -2416,7 +2560,7 @@ mod tests {
     fn frame_facts_cache_covers_every_input() -> Result<(), Box<dyn std::error::Error>> {
         let (editor, _dir) = hello_editor("facts")?;
         let mut app = preview(editor);
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         let facts = app.frame_facts(&layout);
         assert!(
             Rc::ptr_eq(&facts, &app.frame_facts(&layout)),

@@ -9,28 +9,6 @@ use crate::panels::View;
 use crate::text::Align;
 use crate::theme::{size, type_scale};
 
-/// Draws the "N edits as overrides" chip in the top bar, when there are any.
-pub fn draw_chip(p: &mut Painter<'_>, v: &View<'_>) {
-    if v.override_rows.is_empty() {
-        return;
-    }
-    let t = *p.theme;
-    let chip = v.layout.overrides_chip;
-    let fill = if v.overrides_open {
-        t.control
-    } else {
-        t.warning
-    };
-    p.fill_rounded(chip, fill, chip.h * 0.5);
-    let style = p.style(type_scale::CAPTION, t.text).medium();
-    p.text_in(
-        &format!("{} edits as overrides", v.override_rows.len()),
-        chip,
-        Align::Center,
-        &style,
-    );
-}
-
 /// Hash of the pending-overrides rows.
 fn rows_revision(mut rev: PanelRevision, v: &View<'_>) -> PanelRevision {
     rev = rev.usize(v.override_rows.len());

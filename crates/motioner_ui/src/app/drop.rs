@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn a_drop_on_the_canvas_places_a_layer_and_anywhere_else_only_imports() {
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         let canvas = layout.canvas;
         assert_eq!(
             target_at(&layout, canvas.center_x(), canvas.center_y()),

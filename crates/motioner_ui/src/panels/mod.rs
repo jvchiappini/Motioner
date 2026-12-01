@@ -13,7 +13,6 @@ pub mod code;
 pub mod inspector;
 pub mod layers;
 pub mod overrides;
-pub mod status;
 pub mod timeline;
 pub mod top_bar;
 
@@ -97,20 +96,12 @@ pub struct View<'a> {
     pub hover_bounds: Option<Rect>,
     /// Whether the safe-area guides are shown.
     pub safe_area: bool,
-    /// Whether the preview is showing motion blur (D-0037).
-    pub motion_blur_preview: bool,
     /// Frame-time readouts.
     pub stats: Stats,
-    /// Decoded-video cache bytes.
-    pub video_bytes: usize,
-    /// Proxy progress text, when a background job is running.
-    pub proxy_status: Option<&'a str>,
     /// Layer list scroll offset in pixels.
     pub layer_scroll: f32,
     /// Inspector scroll offset in pixels.
     pub inspector_scroll: f32,
-    /// `1.0` right after a successful reload, fading to `0.0`.
-    pub reload_pulse: f32,
     /// Inspector model (a layer or the composition).
     pub inspector: &'a InspectModel,
     /// Rows of the inspector laid out for this frame (already scrolled).
@@ -121,10 +112,6 @@ pub struct View<'a> {
     pub inspector_field_error: Option<FieldTarget>,
     /// Tooltip to show this frame.
     pub tooltip: Option<TooltipRequest>,
-    /// Override warnings (orphans and kind mismatches).
-    pub warnings: &'a [DiagnosticInfo],
-    /// Whether the snapping toggle is on.
-    pub snap: bool,
     /// Layer filter text, for the layers panel search box.
     pub filter: &'a str,
     /// Solo/shy state per outline index: `(solo, shy)`.
@@ -163,12 +150,8 @@ pub struct View<'a> {
     pub left_tab: crate::LeftTab,
     /// Project assets.
     pub assets: &'a crate::AssetsModel,
-    /// Whether the File menu is open.
-    pub menu_open: bool,
     /// The File-menu item under the pointer.
     pub menu_hover: Option<crate::MenuAction>,
-    /// Whether the View menu is open.
-    pub view_menu_open: bool,
     /// The View-menu item under the pointer.
     pub view_menu_hover: Option<crate::layout::ViewAction>,
     /// Whether the Add Layer menu is open.
@@ -185,8 +168,6 @@ pub struct View<'a> {
     pub code_open: bool,
     /// Whether the one-time convert-on-open banner is shown.
     pub bake_offer: bool,
-    /// A backup offered after a crash.
-    pub recovery: Option<&'a crate::RecoveryInfo>,
 }
 
 /// One orphaned override row.

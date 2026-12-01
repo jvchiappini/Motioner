@@ -61,6 +61,11 @@ impl<Msg: Clone> GuiSurface<Msg> {
         }
     }
 
+    /// The laid-out `GUIMaker` UI (read after [`Self::paint`]).
+    pub(crate) fn ui(&self) -> &Ui<Msg> {
+        &self.ui
+    }
+
     /// Sets the window size in physical pixels and the chrome scale.
     pub(crate) fn resize(&mut self, physical: (u32, u32), scale: f32) {
         let scale = if scale.is_finite() && scale > 0.0 {
@@ -169,19 +174,28 @@ impl<Msg: Clone> GuiSurface<Msg> {
 
     /// Encodes the last painted frame into the window's GUI batch.
     pub(crate) fn draw(&mut self, dc: &mut DrawContext<'_, '_>) {
+        self.draw_into(dc.gui, dc.font);
+    }
+
+    /// Encodes the last painted frame into `gui`, for a host that holds the
+    /// draw context's other fields borrowed.
+    pub(crate) fn draw_into(
+        &mut self,
+        gui: &mut ferrous_ui_render::GuiBatch,
+        font: &ferrous_font::Font,
+    ) {
         self.renderer.encode(
             &self.frame.display_list,
             self.viewport,
             self.scale,
-            dc.gui,
-            dc.font,
+            gui,
+            font,
         );
     }
 }
 
-/// Lays `view` out headless at a logical size and scale and returns the UI,
-/// for the lint and layout tests.
-#[cfg(test)]
+/// Lays `view` out headless at a logical size and scale and returns the UI:
+/// the lint and layout tests, and the editor's first-frame layout.
 pub(crate) fn headless<Msg: Clone>(
     view: &Element<Msg>,
     theme: guimaker::theme::Theme,

@@ -673,7 +673,7 @@ mod tests {
 
     #[test]
     fn a_nine_hundred_pixel_body_paints_only_the_rows_that_intersect_it() {
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         let body = Rect::new(0.0, 100.0, 300.0, 900.0);
         let first = visible_start(&layout, 0.0, body);
         let end = visible_end(&layout, 0.0, body, 3_000);
@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn scrolling_bounds_the_same_window_of_rows() {
-        let layout = Layout::compute(1600.0, 900.0, 1.0, PanelSizes::default());
+        let layout = Layout::for_window(1600.0, 900.0, 1.0, PanelSizes::default());
         let body = Rect::new(0.0, 100.0, 300.0, 900.0);
         let scroll = 2_000.0;
         let first = visible_start(&layout, scroll, body);

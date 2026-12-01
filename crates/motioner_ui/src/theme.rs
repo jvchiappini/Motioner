@@ -306,10 +306,6 @@ pub const CAP_HEIGHT_EM: f32 = 0.711;
 pub mod size {
     /// Base grid unit.
     pub const GRID: f32 = 4.0;
-    /// Top bar height.
-    pub const TOP_BAR: f32 = 40.0;
-    /// Status bar height.
-    pub const STATUS_BAR: f32 = 24.0;
     /// Panel header height.
     pub const PANEL_HEADER: f32 = 32.0;
     /// Layer and track row height.
