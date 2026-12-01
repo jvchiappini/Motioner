@@ -56,6 +56,7 @@ ferrous_gui = { path = "engine/ferrous/crates/ferrous_gui" }
 ferrous_svg = { path = "engine/ferrous/crates/ferrous_svg" }
 ferrous_ui_render = { path = "engine/ferrous/crates/ferrous_ui_render" }
 guimaker = { path = "engine/ferrous/crates/guimaker" }
+guimaker_ferrous = { path = "engine/ferrous/crates/guimaker_ferrous" }
 # Must match the engine's wgpu major version.
 wgpu = "23.0"
 glam = "0.29"

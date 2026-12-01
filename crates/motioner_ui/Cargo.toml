@@ -23,6 +23,8 @@ ferrous_font.workspace = true
 ferrous_svg.workspace = true
 ferrous_ui_render.workspace = true
 guimaker.workspace = true
+# Encodes GUIMaker display lists (the screens rebuilt on GUIMaker, T-GUI-0002).
+guimaker_ferrous.workspace = true
 # `SpriteInstance` for the motion-blur preview sprite.
 ferrous_2d.workspace = true
 # OS change notifications for the hot-reload watcher (no periodic stat).

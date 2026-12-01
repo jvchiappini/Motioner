@@ -1607,6 +1607,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "guimaker_ferrous"
+version = "0.1.0"
+dependencies = [
+ "ferrous_font",
+ "ferrous_svg",
+ "ferrous_ui_render",
+ "glam 0.29.3",
+ "guimaker",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2318,6 +2329,7 @@ dependencies = [
  "ferrous_svg",
  "ferrous_ui_render",
  "guimaker",
+ "guimaker_ferrous",
  "motioner_core",
  "motioner_dsl",
  "motioner_eval",
