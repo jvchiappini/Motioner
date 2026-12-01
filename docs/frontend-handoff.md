@@ -59,8 +59,10 @@ before guessing.
 - `motioner_ui/src/layout.rs:665` — `Layout::compute` builds every panel
   rectangle, the timeline ruler and the hit enum (`layout.rs:354`). This is the
   main target of the rewrite.
-- `motioner_ui/src/start.rs:418` — `StartLayout::compute`; drawing at
-  `start.rs:520` and `start.rs:571` (`draw_home`).
+- ~~`motioner_ui/src/start.rs` — `StartLayout::compute`~~ — **done
+  (T-GUI-0002 step 1)**: the start screen and the New project dialog are a
+  GUIMaker view (`start::view`) hosted by `gui::GuiSurface`; no position or
+  size is named in `start.rs`.
 - `motioner_ui/src/paint.rs:498` — the immediate `Painter` every panel draws
   with. It stays until the screens are GUIMaker trees.
 - `motioner_ui/src/panels/*.rs` — one hand-drawn `draw` per panel
@@ -86,7 +88,7 @@ before guessing.
   `TextEditor` has a multi-line mode; the panel needs line numbers and a
   monospace run).
 
-## Known bugs (fixed by the frontend session, not by Phase 10)
+## Known bugs (fixed in T-GUI-0002 step 1)
 
 - **Clicking a form field closes the dialog.** `StartScreen::action_at` returns
   `StartAction::Cancel` for a click inside a field (`start.rs:368-371`). A field
@@ -103,9 +105,36 @@ Reference: `out/ui/p15-00-before-start.png` and
 captures are `out/ui/p15-10-now-start-*.png` and
 `out/ui/p15-10-now-editor-*.png` (1280×800 and 1920×1080, scale 1 and 1.5).
 
-The frontend session rebuilds the start screen and the New project dialog on the
-GUIMaker view tree, which replaces the hand-computed `StartLayout`, so these
-bugs go away with the old layout code instead of being patched in place.
+The four bugs went away with the old layout code: a field click focuses the
+field (Tab/Shift+Tab cycle), the card is an opaque surface, `form_row` puts
+each label beside its field, and the dialog fits a short window and scrolls
+its body. Tests cover each one (`start.rs`), plus two sweeps: the design lint
+over 7 window sizes x 4 scales x 3 data loads, and a click on the centre of
+every interactive node must hit that node (or a child drawn over it).
+Captures: `out/ui/t-gui-0002-{start,newproject}-*.png`.
+
+## Engine findings from step 1 (fixed in FerrousEngine `feat/motioner-frontend`)
+
+- **Resize mixed two layouts.** GUIMaker's per-node paint cache ignored the
+  node's rect and resolved style; it now hashes both.
+- **Text behind a dialog, toast or menu drew over it.** Each later stack layer
+  and each in-window anchored overlay opens a paint layer.
+- **The frosted card was see-through.** The engine's GUI blur reads the scene
+  before the GUI pass; `GuiMakerRenderer::set_opaque_backdrops` (Motioner sets
+  it) paints those cards solid.
+- **Clicks reached the parent.** `ferrous_core::spatial`'s last-hit cache kept
+  answering the cached node inside its box even over a child drawn above it
+  (a row's Remove button, a dialog field). The cache now tracks the boxes
+  above the hit.
+- **1–2 px overflow at fractional scales.** Taffy rounded to logical pixels and
+  GUIMaker snapped to physical ones; only the physical snap runs now, and text
+  boxes round up to 1/8 px steps (exact `f32` sums for wrapping rows).
+- **Icons.** Phosphor (regular, MIT) replaces the hand-drawn set; icons are
+  fitted through their `viewBox` (never stretched) and tessellated once per
+  size with an anti-aliasing fringe (the GUI pass has no MSAA).
+- Measured on the start screen (253 nodes, release): pointer-move hit
+  prediction 18 ns, hover + repaint 46 µs, click + repaint 85 µs, wheel +
+  repaint 82 µs, idle repaint 34 µs.
 
 ## Theme and motion notes
 
