@@ -220,6 +220,20 @@ fn guimaker_theme() -> guimaker::theme::Theme {
     theme
 }
 
+/// The `GUIMaker` theme the screens rebuilt on `GUIMaker` paint with
+/// (T-GUI-0002).
+///
+/// It is [`guimaker_theme`] with one role restored: the immediate painter
+/// reads `Overlay` as its opaque control fill, while `GUIMaker` components
+/// use it for what it names, the translucent scrim behind a dialog. A view
+/// tree therefore gets `GUIMaker`'s own scrim; every other role keeps the
+/// exact D-0021 colour.
+pub(crate) fn ui_theme() -> guimaker::theme::Theme {
+    let mut theme = guimaker_theme();
+    theme.colors.overlay = guimaker::theme::Theme::dark().colors.overlay;
+    theme
+}
+
 /// A D-0021 seed as a linear-light `GUIMaker` colour.
 fn linear_color(seed: Srgb) -> guimaker::theme::Color {
     let [red, green, blue, _] = seed.linear();

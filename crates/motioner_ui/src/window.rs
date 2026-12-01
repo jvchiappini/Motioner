@@ -76,6 +76,9 @@ pub struct PreviewOptions {
     pub host: Option<std::rc::Rc<dyn crate::ProjectHost>>,
     /// Open the window on the start screen with this state.
     pub start: Option<crate::StartScreen>,
+    /// Open the start screen in this mode (`New` shows the New project
+    /// dialog; screenshots and demos).
+    pub start_mode: Option<crate::StartMode>,
     /// Left panel tab shown at startup (screenshots and demos).
     pub panel_tab: Option<crate::LeftTab>,
     /// Draw continuously instead of on demand. Benchmark and demo switch;
@@ -302,6 +305,12 @@ pub fn run_app(options: PreviewOptions) -> Result<(), UiError> {
             },
         );
         options.start = Some(crate::StartScreen::new(recents, examples));
+    }
+    if options.start_mode == Some(crate::StartMode::New) {
+        if let Some(screen) = options.start.as_mut() {
+            screen.mode = Some(crate::StartMode::New);
+            screen.focus(crate::FormField::Name);
+        }
     }
     run_inner(editor, options, "Motioner".to_owned())
 }

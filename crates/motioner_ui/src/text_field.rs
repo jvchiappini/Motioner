@@ -10,9 +10,11 @@
 //! `GUIMaker` edits by grapheme and moves by grapheme, so a combining mark or an
 //! emoji is deleted as one unit; the old editor deleted single code points.
 
+use guimaker::components::TextFieldModel;
 use guimaker::input::text_editor::{
     EditorKey, Modifiers as EditorModifiers, NullClipboard, TextEditor,
 };
+use guimaker::view::Element;
 
 /// The key an editor field consumes, if any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,8 +46,9 @@ pub enum EditKey {
 /// One line being edited.
 #[derive(Debug, Clone)]
 pub struct TextEdit {
-    /// The `GUIMaker` editor that owns the text, caret, selection and history.
-    editor: TextEditor,
+    /// `GUIMaker`'s field model: its editor owns the text, caret, selection
+    /// and history, and its view draws the field on a `GUIMaker` screen.
+    model: TextFieldModel,
 }
 
 impl TextEdit {
@@ -53,7 +56,7 @@ impl TextEdit {
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
         Self {
-            editor: TextEditor::new(text).with_single_line(true),
+            model: TextFieldModel::new(TextEditor::new(text).with_single_line(true)),
         }
     }
 
@@ -62,25 +65,27 @@ impl TextEdit {
     pub fn select_all(text: impl Into<String>) -> Self {
         let mut editor = TextEditor::new(text).with_single_line(true);
         editor.select_all();
-        Self { editor }
+        Self {
+            model: TextFieldModel::new(editor),
+        }
     }
 
     /// The current text.
     #[must_use]
     pub fn text(&self) -> &str {
-        self.editor.text()
+        self.model.editor.text()
     }
 
     /// The caret position in characters.
     #[must_use]
     pub fn caret(&self) -> usize {
-        self.byte_to_char(self.editor.caret())
+        self.byte_to_char(self.model.editor.caret())
     }
 
     /// The selection as `(start, end)` character indices, `start <= end`.
     #[must_use]
     pub fn selection(&self) -> (usize, usize) {
-        self.editor.selection().map_or_else(
+        self.model.editor.selection().map_or_else(
             || {
                 let caret = self.caret();
                 (caret, caret)
@@ -92,17 +97,17 @@ impl TextEdit {
     /// Whether anything is selected.
     #[must_use]
     pub fn has_selection(&self) -> bool {
-        self.editor.selection().is_some()
+        self.model.editor.selection().is_some()
     }
 
     /// Replaces the whole text and puts the caret at the end.
     pub fn set_text(&mut self, text: impl Into<String>) {
-        self.editor.set_text(text);
+        self.model.editor.set_text(text);
     }
 
     /// Selects everything.
     pub fn select_all_in_place(&mut self) {
-        self.editor.select_all();
+        self.model.editor.select_all();
     }
 
     /// Replaces the selection (or inserts at the caret) with `insert`.
@@ -164,11 +169,18 @@ impl TextEdit {
             EditKey::Home => self.press(EditorKey::Home, shift),
             EditKey::End => self.press(EditorKey::End, shift),
             EditKey::SelectAll => {
-                self.editor.select_all();
+                self.model.editor.select_all();
             }
             EditKey::Commit | EditKey::Cancel | EditKey::Next | EditKey::Previous => return false,
         }
         true
+    }
+
+    /// The field as a `GUIMaker` element: `GUIMaker`'s text-field surface with
+    /// the real caret and selection while `focused`, emitting `message` when
+    /// clicked.
+    pub(crate) fn view<Msg: Clone>(&self, focused: bool, message: Msg) -> Element<Msg> {
+        self.model.view_with_focus(focused, |_| message.clone())
     }
 
     /// Feeds one key to the `GUIMaker` editor.
@@ -179,12 +191,14 @@ impl TextEdit {
         } else {
             EditorModifiers::none()
         };
-        self.editor.handle_key(key, modifiers, 0.0, &mut clipboard);
+        self.model
+            .editor
+            .handle_key(key, modifiers, 0.0, &mut clipboard);
     }
 
     /// Character index of a byte offset on a grapheme boundary.
     fn byte_to_char(&self, byte: usize) -> usize {
-        self.editor.text()[..byte].chars().count()
+        self.model.editor.text()[..byte].chars().count()
     }
 }
 

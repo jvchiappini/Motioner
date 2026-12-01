@@ -160,13 +160,10 @@ pub(crate) struct PreviewApp {
     proxy_status: Option<String>,
     /// The start screen, when it is open instead of the editor.
     start: Option<crate::StartScreen>,
-    /// Start-screen target under the pointer.
-    start_hover: Option<crate::StartAction>,
-    /// Start-screen target under the pressed button.
-    start_pressed: Option<crate::StartAction>,
-    /// Start-screen layout cached by the inputs [`PreviewApp::start_layout`]
-    /// reads: the window size, the DPI scale, the mode and the list lengths.
-    start_layout_cache: Option<(StartLayoutKey, Rc<crate::StartLayout>)>,
+    /// The start screen's `GUIMaker` surface (T-GUI-0002), created when the
+    /// start screen first paints. Boxed: a `GUIMaker` UI is large, and the app
+    /// struct is built and moved on the main thread's stack.
+    start_ui: Option<Box<crate::gui::GuiSurface<crate::start::StartMsg>>>,
     /// Whether the File menu is open.
     menu_open: bool,
     /// Whether the Add Layer menu is open.
@@ -240,16 +237,6 @@ pub(crate) struct PreviewApp {
     /// one frame do not advance the chain more than once.
     scheduled_wake: Option<Instant>,
 }
-
-/// Identity of the inputs of [`PreviewApp::start_layout`].
-type StartLayoutKey = (
-    u32,              // window width in physical pixels
-    u32,              // window height in physical pixels
-    u32,              // DPI scale bits
-    usize,            // recent-project row count
-    usize,            // example row count
-    crate::StartMode, // home list or New project dialog
-);
 
 /// Identity of the inputs of [`PreviewApp::frame_facts`].
 type FactsKey = (
@@ -459,9 +446,7 @@ impl PreviewApp {
             persistent_last: false,
             proxy_status: None,
             start,
-            start_hover: None,
-            start_pressed: None,
-            start_layout_cache: None,
+            start_ui: None,
             menu_open: false,
             add_menu_open: false,
             add_menu_hover: None,
@@ -2139,6 +2124,20 @@ impl FerrousApp for PreviewApp {
         if is_immediate_redraw_input(event) {
             ferrous_core::frame_trace::record_input(Instant::now());
         }
+        if self.start.is_some() {
+            // T-GUI-0002: the start screen is a `GUIMaker` view; its surface
+            // decides whether the event changes what is drawn (a pointer move
+            // over nothing interactive asks for no frame).
+            if let Some(surface) = self.start_ui.as_mut() {
+                if surface.event(event) {
+                    ferrous_core::frame_trace::record_input(Instant::now());
+                    ctx.request_redraw();
+                }
+            } else {
+                ctx.request_redraw();
+            }
+            return;
+        }
         let ferrous_engine::winit::event::WindowEvent::CursorMoved { .. } = event else {
             if matches!(
                 event,
@@ -2146,8 +2145,7 @@ impl FerrousApp for PreviewApp {
             ) {
                 // Prompt 18 P3: leaving the window clears the hover, but only
                 // a hover that was set needs a frame.
-                let changed =
-                    self.start_hover.take().is_some() || self.pointer.hover.take().is_some();
+                let changed = self.pointer.hover.take().is_some();
                 if changed {
                     ferrous_core::frame_trace::record_input(Instant::now());
                     ctx.request_redraw();
@@ -2156,39 +2154,6 @@ impl FerrousApp for PreviewApp {
             return;
         };
         let (mx, my) = ctx.input.mouse_pos_f32();
-        if let Some(screen) = self.start.take() {
-            // Prompt 18 P3: a pointer move over the start screen only needs
-            // rectangle tests. Rebuilding the layout on every move was the
-            // cost; reuse it while the window size, the DPI scale, the mode
-            // and the recent/example counts are unchanged.
-            let key: StartLayoutKey = (
-                ctx.window_size.0,
-                ctx.window_size.1,
-                self.scale(ctx).to_bits(),
-                screen.recents.len(),
-                screen.examples.len(),
-                screen.mode(),
-            );
-            let cached = self
-                .start_layout_cache
-                .as_ref()
-                .filter(|(cached, _)| *cached == key)
-                .map(|(_, layout)| Rc::clone(layout));
-            let layout = if let Some(layout) = cached {
-                layout
-            } else {
-                let layout = Rc::new(self.start_layout(ctx, &screen));
-                self.start_layout_cache = Some((key, Rc::clone(&layout)));
-                layout
-            };
-            let hover = screen.action_at(&layout, mx, my);
-            if hover != self.start_hover {
-                ferrous_core::frame_trace::record_input(Instant::now());
-                ctx.request_redraw();
-            }
-            self.start = Some(screen);
-            return;
-        }
         let Some(layout) = self.layout else {
             // The first frame has not laid the editor out yet.
             ferrous_core::frame_trace::record_input(Instant::now());

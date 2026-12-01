@@ -14,7 +14,7 @@ use super::PreviewApp;
 use crate::command::Command;
 use crate::editor::{EditMode, Editor};
 use crate::layout::MenuAction;
-use crate::start::{NewProjectRequest, StartAction, StartLayout, StartMode, StartScreen};
+use crate::start::{NewProjectRequest, StartAction, StartMode, StartMsg, StartScreen};
 use crate::PreviewSession;
 
 impl PreviewApp {
@@ -295,23 +295,10 @@ impl PreviewApp {
 
     // ---- start screen ------------------------------------------------------
 
-    /// The start screen layout for the current window.
-    pub(crate) fn start_layout(&self, ctx: &AppContext<'_>, screen: &StartScreen) -> StartLayout {
-        let (width, height) = ctx.window_size;
-        StartLayout::compute(
-            width as f32,
-            height as f32,
-            self.scale(ctx),
-            screen.recents.len(),
-            screen.examples.len(),
-        )
-    }
-
     pub(crate) fn update_start(&mut self, ctx: &mut AppContext<'_>) {
         let Some(mut screen) = self.start.take() else {
             return;
         };
-        let layout = self.start_layout(ctx, &screen);
         let modifiers = super::modifiers(ctx);
         let typing = screen.focused.is_some();
 
@@ -331,14 +318,16 @@ impl PreviewApp {
         }
         if modifiers.ctrl && ctx.input.just_pressed(KeyCode::KeyN) {
             screen.mode = Some(StartMode::New);
-            screen.focused = Some(crate::FormField::Name);
+            screen.focus(crate::FormField::Name);
         }
         if modifiers.ctrl && ctx.input.just_pressed(KeyCode::KeyO) {
             self.start = Some(screen);
             self.handle_start_action(StartAction::OpenProject, ctx);
             return;
         }
-        if typing {
+        if screen.mode() == StartMode::New && ctx.input.just_pressed(KeyCode::Tab) {
+            screen.cycle_focus(!modifiers.shift);
+        } else if typing {
             let shift = modifiers.shift;
             let key = [
                 (KeyCode::Backspace, crate::EditKey::Backspace),
@@ -354,25 +343,48 @@ impl PreviewApp {
             if let Some(key) = key {
                 screen.edit_key(key, shift);
             }
+            if modifiers.ctrl && ctx.input.just_pressed(KeyCode::KeyA) {
+                screen.edit_key(crate::EditKey::SelectAll, false);
+            }
             for ch in ctx.input.typed_chars() {
                 screen.type_char(*ch);
             }
         }
 
-        let (mx, my) = ctx.input.mouse_pos_f32();
-        if let Some(action) = screen.action_at(&layout, mx, my) {
-            self.start_hover = Some(action);
-        } else {
-            self.start_hover = None;
+        // T-GUI-0002: lay out and paint the `GUIMaker` view, routing this
+        // frame's pointer input. A message changes the model, so the view is
+        // painted once more with the new state before the frame is drawn.
+        let scale = self.scale(ctx);
+        let surface = self
+            .start_ui
+            .get_or_insert_with(|| Box::new(crate::gui::GuiSurface::new(crate::theme::ui_theme())));
+        surface.resize(ctx.window_size, scale);
+        let messages = surface.paint(&crate::start::view(&screen), ctx);
+        self.start = Some(screen);
+        if messages.is_empty() {
+            self.retitle();
+            return;
         }
-        if ctx.input.button_just_pressed(MouseButton::Left) {
-            if let Some(action) = self.start_hover {
-                self.start = Some(screen);
-                self.handle_start_action(action, ctx);
+        for message in messages {
+            match message {
+                StartMsg::Focus(field) => {
+                    if let Some(screen) = self.start.as_mut() {
+                        if screen.focused != Some(field) {
+                            screen.focus(field);
+                        }
+                    }
+                }
+                StartMsg::Action(action) => self.handle_start_action(action, ctx),
+            }
+            if self.start.is_none() {
+                // The action opened a project: the editor takes the window.
+                self.start_ui = None;
                 return;
             }
         }
-        self.start = Some(screen);
+        if let (Some(screen), Some(surface)) = (self.start.as_ref(), self.start_ui.as_mut()) {
+            let _ = surface.paint(&crate::start::view(screen), ctx);
+        }
         self.retitle();
     }
 
@@ -454,32 +466,11 @@ impl PreviewApp {
         }
     }
 
-    /// Draws the start screen.
+    /// Draws the start screen's `GUIMaker` frame.
     pub(crate) fn draw_start(&mut self, dc: &mut ferrous_engine::DrawContext<'_, '_>) {
-        let window = (dc.ctx.window_size.0 as f32, dc.ctx.window_size.1 as f32);
-        let scale = self
-            .layout
-            .map_or_else(|| self.scale(dc.ctx), |layout| layout.metrics.scale);
-        let Some(screen) = self.start.as_ref() else {
-            return;
-        };
-        let layout = StartLayout::compute(
-            window.0,
-            window.1,
-            scale,
-            screen.recents.len(),
-            screen.examples.len(),
-        );
-        let mut p = crate::paint::Painter::new(dc.gui, dc.font, &self.theme, layout.metrics);
-        p.layer();
-        crate::start::draw(
-            &mut p,
-            screen,
-            &layout,
-            self.start_hover,
-            self.start_pressed,
-        );
-        let _ = window;
+        if let Some(surface) = self.start_ui.as_mut() {
+            surface.draw(dc);
+        }
     }
 
     // ---- assets ------------------------------------------------------------

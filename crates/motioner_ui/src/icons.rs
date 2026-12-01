@@ -1,7 +1,7 @@
 //! The shared vector icon set: re-exported from `GUIMaker`.
 //!
-//! Icons are designed on a 16-unit grid and filled as SVG paths, so they stay
-//! sharp at any DPI. The definitions live in `guimaker::icons`; this module
+//! Icons are Phosphor (regular weight) on a 256-unit grid, filled as SVG paths
+//! fitted through their `viewBox`, so they keep their proportions at any DPI. The definitions live in `guimaker::icons`; this module
 //! only maps them onto the editor's painter and adds the outline-kind mapping
 //! that is specific to Motioner. There is no second copy of the geometry.
 
@@ -23,7 +23,7 @@ pub fn draw(p: &mut Painter<'_>, icon: Icon, rect: Rect, color: [f32; 4], _surfa
         side,
         side,
     );
-    p.svg_path(icon.path(), box_rect, color);
+    p.svg_path(icon.svg(), box_rect, color);
 }
 
 /// The icon for an outline node kind.

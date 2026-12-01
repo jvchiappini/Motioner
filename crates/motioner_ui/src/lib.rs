@@ -43,6 +43,7 @@ mod file_watch;
 mod font_jobs;
 mod gizmo;
 mod graph;
+mod gui;
 mod host;
 mod icons;
 mod image_reload;
@@ -122,8 +123,7 @@ pub use session::{
     overrides_path, write_atomic, DiagnosticInfo, PreviewSession, SessionError, WRITE_DEBOUNCE,
 };
 pub use start::{
-    FormField, NewProjectForm, NewProjectRequest, StartAction, StartEntry, StartLayout, StartMode,
-    StartScreen,
+    FormField, NewProjectForm, NewProjectRequest, StartAction, StartEntry, StartMode, StartScreen,
 };
 pub use text::{advance, ellipsize, Glyphs, TextStyle};
 pub use text_field::{EditKey, TextEdit};

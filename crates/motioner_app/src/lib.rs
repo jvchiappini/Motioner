@@ -85,6 +85,9 @@ Usage:
                    [--select ROW] [--screenshot <file.png>] [--control]
                    [--control-file FILE] [--continuous] [--memory-report]
                    [--persistent-ui]
+  motioner --start [--window-size WxH] [--ui-scale F] [--screenshot <file.png>]
+                   [--exit-after-frames N] [--exit-after-seconds F] [--hidden]
+                   [--new-project]
   motioner --help
 
 A project is a `<name>.motioner/` folder (D-0045); every command also accepts
@@ -202,6 +205,8 @@ struct DesktopArgs {
     ui_scale_milli: Option<u32>,
     /// Capture the window to this PNG and close it.
     screenshot: Option<PathBuf>,
+    /// Open the start screen on the New project dialog (screenshots).
+    new_project: bool,
 }
 
 /// Arguments of the `new` command.
@@ -553,7 +558,7 @@ fn parse_desktop(args: &[OsString]) -> Result<Command> {
             "--exit-after-frames",
             "--exit-after-seconds",
         ],
-        &["--hidden"],
+        &["--hidden", "--new-project"],
     )?;
     if !parsed.rest.is_empty() {
         bail!("the start screen takes no positional arguments");
@@ -583,6 +588,7 @@ fn parse_desktop(args: &[OsString]) -> Result<Command> {
             })
             .transpose()?,
         screenshot: parsed.value("--screenshot").map(PathBuf::from),
+        new_project: parsed.switches.contains(&"--new-project"),
     }))
 }
 
@@ -1375,6 +1381,7 @@ fn run_desktop(args: &DesktopArgs) -> std::result::Result<(), Failure> {
         png_writer: Some(write_screenshot),
         text_metrics: None,
         fonts: None,
+        start_mode: args.new_project.then_some(motioner_ui::StartMode::New),
         ..motioner_ui::PreviewOptions::default()
     };
     if let Some(path) = &args.screenshot {
@@ -1431,6 +1438,7 @@ fn run_preview(args: &PreviewArgs) -> std::result::Result<(), Failure> {
             std::env::current_dir().unwrap_or_default(),
         ))),
         start: None,
+        start_mode: None,
         panel_tab: args.assets.then_some(motioner_ui::LeftTab::Assets),
         continuous: args.continuous,
         hidden_window: args.hidden_window,
