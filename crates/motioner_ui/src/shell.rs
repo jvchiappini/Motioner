@@ -16,7 +16,8 @@
 //! [`crate::Layout`]. That replaces the hand-computed `Layout::compute`.
 
 use guimaker::components::{
-    badge, button, caption, icon_box, icon_button, label_text, status_bar, ButtonVariant, StateSpec,
+    badge, button, caption, icon_box, icon_button, label_text, menu, status_bar, ButtonVariant,
+    MenuItem, StateSpec,
 };
 use guimaker::icons::Icon;
 use guimaker::prelude::{
@@ -25,13 +26,33 @@ use guimaker::prelude::{
 use guimaker::text::Ellipsis;
 use guimaker::Ui;
 
-use crate::layout::{PanelSizes, Rect};
+use crate::layout::{MenuAction, PanelSizes, Rect, ViewAction};
 use crate::theme::size;
 
-/// The shell's message. The chrome's clicks are still routed by the
-/// editor's own hit testing (step 3 moves them onto messages), so the shell
-/// emits one inert message.
-pub(crate) type ShellMsg = ();
+/// What the shell's controls ask the editor to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ShellMsg {
+    /// Open or close the File menu.
+    ToggleFileMenu,
+    /// Open or close the View menu.
+    ToggleViewMenu,
+    /// A File menu item.
+    File(MenuAction),
+    /// A View menu item.
+    View(ViewAction),
+    /// Turn snapping on or off.
+    Snap,
+    /// Show or hide the safe areas.
+    SafeArea,
+    /// Fit the composition in the canvas.
+    ZoomFit,
+    /// Open or close the pending-overrides list.
+    Overrides,
+    /// Restore the crash backup.
+    Restore,
+    /// Dismiss the crash backup.
+    Dismiss,
+}
 
 /// The top bar height the shell's toolbar resolves to, in logical pixels.
 const TOP_BAR: f32 = 48.0;
@@ -181,20 +202,40 @@ fn top_bar(model: &ShellModel) -> Element<ShellMsg> {
 
 /// File and View, the brand, the file with its state dot.
 fn top_start(model: &ShellModel) -> Element<ShellMsg> {
+    let file_items: Vec<MenuItem<ShellMsg>> = MenuAction::ALL
+        .into_iter()
+        .map(|action| {
+            let item = MenuItem::item(action.label(), ShellMsg::File(action));
+            match action.shortcut() {
+                Some(shortcut) => item.with_shortcut(shortcut),
+                None => item,
+            }
+        })
+        .collect();
+    let view_items: Vec<MenuItem<ShellMsg>> = ViewAction::ALL
+        .into_iter()
+        .map(|action| {
+            MenuItem::item(action.label(), ShellMsg::View(action)).with_shortcut(action.shortcut())
+        })
+        .collect();
     let menus = Element::row()
         .key("top_menus")
         .align(Align::Center)
         .gap(Spacing::S1)
-        .child(
-            button("File", ButtonVariant::Ghost, ())
-                .key("file_menu")
-                .selected(model.open_menu == OpenMenu::File),
-        )
-        .child(
-            button("View", ButtonVariant::Ghost, ())
-                .key("view_menu")
-                .selected(model.open_menu == OpenMenu::View),
-        );
+        .child(menu_button(
+            "File",
+            "file_menu",
+            model.open_menu == OpenMenu::File,
+            ShellMsg::ToggleFileMenu,
+            &file_items,
+        ))
+        .child(menu_button(
+            "View",
+            "view_menu",
+            model.open_menu == OpenMenu::View,
+            ShellMsg::ToggleViewMenu,
+            &view_items,
+        ));
     let brand = Element::row()
         .key("brand")
         .align(Align::Center)
@@ -244,6 +285,32 @@ fn top_start(model: &ShellModel) -> Element<ShellMsg> {
         .child(file)
 }
 
+/// A menu-bar button; while `open`, its menu hangs below it as an anchored
+/// overlay that never moves the bar.
+fn menu_button(
+    label: &'static str,
+    key: &'static str,
+    open: bool,
+    toggle: ShellMsg,
+    items: &[MenuItem<ShellMsg>],
+) -> Element<ShellMsg> {
+    let button = button(label, ButtonVariant::Ghost, toggle)
+        .key(key)
+        .selected(open);
+    if !open {
+        return button;
+    }
+    Element::overlay().child(button).child(
+        menu(items, None)
+            .key(if key == "file_menu" {
+                "file_menu_items"
+            } else {
+                "view_menu_items"
+            })
+            .overlay_on(0, guimaker::overlay::Side::Bottom, Spacing::S1.px()),
+    )
+}
+
 /// The composition pills, centred.
 fn top_centre(model: &ShellModel) -> Element<ShellMsg> {
     let mut centre = Element::row()
@@ -281,7 +348,7 @@ fn top_end(model: &ShellModel) -> Element<ShellMsg> {
             button(
                 &format!("{count} edits as overrides"),
                 ButtonVariant::Secondary,
-                (),
+                ShellMsg::Overrides,
             )
             .key("overrides")
             .selected(open),
@@ -293,7 +360,7 @@ fn top_end(model: &ShellModel) -> Element<ShellMsg> {
             "Snapping",
             ButtonVariant::Ghost,
             ControlSize::Sm,
-            (),
+            ShellMsg::Snap,
         )
         .key("snap")
         .selected(model.snap),
@@ -304,15 +371,19 @@ fn top_end(model: &ShellModel) -> Element<ShellMsg> {
             "Safe areas",
             ButtonVariant::Ghost,
             ControlSize::Sm,
-            (),
+            ShellMsg::SafeArea,
         )
         .key("safe_area")
         .selected(model.safe_area),
     )
     .child(
-        button(model.zoom.as_str(), ButtonVariant::Secondary, ())
-            .key("zoom")
-            .width(SizeSpec::Token(Spacing::S16)),
+        button(
+            model.zoom.as_str(),
+            ButtonVariant::Secondary,
+            ShellMsg::ZoomFit,
+        )
+        .key("zoom")
+        .width(SizeSpec::Token(Spacing::S16)),
     )
 }
 
@@ -335,8 +406,10 @@ fn status(model: &ShellModel) -> Element<ShellMsg> {
     ];
     let mut end = Vec::new();
     if matches!(model.status, StatusLine::Recovery(_)) {
-        end.push(button("Restore", ButtonVariant::Secondary, ()).key("recover_restore"));
-        end.push(button("Dismiss", ButtonVariant::Ghost, ()).key("recover_dismiss"));
+        end.push(
+            button("Restore", ButtonVariant::Secondary, ShellMsg::Restore).key("recover_restore"),
+        );
+        end.push(button("Dismiss", ButtonVariant::Ghost, ShellMsg::Dismiss).key("recover_dismiss"));
     } else {
         end.push(caption::<ShellMsg>(model.readout.as_str()).lines(1));
     }
@@ -393,14 +466,6 @@ pub(crate) struct ShellRects {
     pub canvas: Rect,
     pub inspector: Rect,
     pub timeline: Rect,
-    pub file_button: Rect,
-    pub view_button: Rect,
-    pub snap_toggle: Rect,
-    pub safe_area_toggle: Rect,
-    pub zoom_pill: Rect,
-    pub overrides_chip: Rect,
-    pub recovery_restore: Rect,
-    pub recovery_dismiss: Rect,
     pub split_left: Rect,
     pub split_right: Rect,
     pub split_timeline: Rect,
@@ -408,8 +473,8 @@ pub(crate) struct ShellRects {
 
 impl ShellRects {
     /// Reads the shell's keyed nodes from a laid-out `ui`, scaled to physical
-    /// pixels. A node that is not in the tree (the overrides chip with no
-    /// overrides) reads as an empty rectangle.
+    /// pixels. A node that is not in the tree reads as an empty
+    /// rectangle.
     #[must_use]
     pub(crate) fn read(ui: &Ui<ShellMsg>, scale: f32) -> Self {
         let rect = |key: &str| -> Rect {
@@ -426,14 +491,6 @@ impl ShellRects {
             canvas: rect("canvas"),
             inspector: rect("inspector"),
             timeline: rect("timeline"),
-            file_button: rect("file_menu"),
-            view_button: rect("view_menu"),
-            snap_toggle: rect("snap"),
-            safe_area_toggle: rect("safe_area"),
-            zoom_pill: rect("zoom"),
-            overrides_chip: rect("overrides"),
-            recovery_restore: rect("recover_restore"),
-            recovery_dismiss: rect("recover_dismiss"),
             split_left: rect("split_left"),
             split_right: rect("split_right"),
             split_timeline: rect("split_timeline"),
@@ -534,6 +591,55 @@ mod tests {
     }
 
     #[test]
+    fn an_open_menu_hangs_below_its_button_lint_clean() {
+        for open in [OpenMenu::File, OpenMenu::View] {
+            let mut model = model();
+            model.open_menu = open;
+            let ui = crate::gui::headless(
+                &view(&model),
+                crate::theme::ui_theme(),
+                (1600.0, 900.0),
+                1.0,
+            );
+            let (button, items) = match open {
+                OpenMenu::File => ("file_menu", "file_menu_items"),
+                _ => ("view_menu", "view_menu_items"),
+            };
+            let button = ui
+                .layout()
+                .rect(ui.tree().find_key(button).expect("button"));
+            let items = ui.layout().rect(ui.tree().find_key(items).expect("menu"));
+            assert!(items.y >= button.bottom(), "{items:?} below {button:?}");
+            assert!(
+                (items.x - button.x).abs() < 1.0,
+                "{items:?} aligned with {button:?}"
+            );
+            let findings = guimaker::lint::lint(&ui);
+            assert!(findings.is_empty(), "{open:?}: {findings:#?}");
+        }
+    }
+
+    #[test]
+    fn the_chrome_controls_emit_their_messages() {
+        let mut model = model();
+        model.status = StatusLine::Recovery("Crash detected".to_owned());
+        let view = view(&model);
+        for (key, message) in [
+            ("file_menu", ShellMsg::ToggleFileMenu),
+            ("view_menu", ShellMsg::ToggleViewMenu),
+            ("snap", ShellMsg::Snap),
+            ("safe_area", ShellMsg::SafeArea),
+            ("zoom", ShellMsg::ZoomFit),
+            ("overrides", ShellMsg::Overrides),
+            ("recover_restore", ShellMsg::Restore),
+            ("recover_dismiss", ShellMsg::Dismiss),
+        ] {
+            let got = crate::gui::click_key(&view, crate::theme::ui_theme(), (1600.0, 900.0), key);
+            assert_eq!(got, vec![message], "{key}");
+        }
+    }
+
+    #[test]
     fn the_bars_resolve_to_the_heights_the_clamp_assumes() {
         let ui = crate::gui::headless(
             &view(&model()),
@@ -591,24 +697,35 @@ mod tests {
 
     #[test]
     fn the_chrome_controls_are_laid_out_in_the_bars() {
-        let layout = headless_layout(1600.0, 900.0, 1.0, &model());
-        for (name, rect) in [
-            ("file", layout.file_button),
-            ("view", layout.view_button),
-            ("snap", layout.snap_toggle),
-            ("safe area", layout.safe_area_toggle),
-            ("zoom", layout.zoom_pill),
-            ("overrides", layout.overrides_chip),
+        let ui = crate::gui::headless(
+            &view(&model()),
+            crate::theme::ui_theme(),
+            (1600.0, 900.0),
+            1.0,
+        );
+        let rect = |key: &str| ui.layout().rect(ui.tree().find_key(key).expect(key));
+        let top_bar = rect("top_bar");
+        for key in [
+            "file_menu",
+            "view_menu",
+            "snap",
+            "safe_area",
+            "zoom",
+            "overrides",
         ] {
-            assert!(rect.w > 0.0 && rect.h > 0.0, "{name} is empty");
+            let r = rect(key);
+            assert!(r.width > 0.0 && r.height > 0.0, "{key} is empty");
             assert!(
-                layout.top_bar.contains(rect.center_x(), rect.center_y()),
-                "{name} {rect:?} is outside the top bar"
+                r.x >= top_bar.x
+                    && r.right() <= top_bar.right()
+                    && r.y >= top_bar.y
+                    && r.bottom() <= top_bar.bottom(),
+                "{key} {r:?} is outside the top bar {top_bar:?}"
             );
         }
-        assert!(layout.file_button.right() <= layout.view_button.x);
-        assert!(layout.snap_toggle.right() <= layout.safe_area_toggle.x);
-        assert!(layout.safe_area_toggle.right() <= layout.zoom_pill.x);
+        assert!(rect("file_menu").right() <= rect("view_menu").x);
+        assert!(rect("snap").right() <= rect("safe_area").x);
+        assert!(rect("safe_area").right() <= rect("zoom").x);
     }
 
     #[test]

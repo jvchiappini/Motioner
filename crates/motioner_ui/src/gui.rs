@@ -179,6 +179,7 @@ impl<Msg: Clone> GuiSurface<Msg> {
 
     /// Encodes the last painted frame into `gui`, for a host that holds the
     /// draw context's other fields borrowed.
+    #[allow(dead_code)] // reason: the start screen draws whole frames through `draw`
     pub(crate) fn draw_into(
         &mut self,
         gui: &mut ferrous_ui_render::GuiBatch,
@@ -191,6 +192,102 @@ impl<Msg: Clone> GuiSurface<Msg> {
             gui,
             font,
         );
+    }
+
+    /// Encodes everything except the anchored overlays (menus, popovers).
+    ///
+    /// A host that paints its own content between the surface's base and its
+    /// overlays calls this, draws, then calls [`Self::draw_overlays`], so an
+    /// open menu stays above the host's panels.
+    pub(crate) fn draw_base(
+        &mut self,
+        gui: &mut ferrous_ui_render::GuiBatch,
+        font: &ferrous_font::Font,
+    ) {
+        let (base, _) = self.split_overlays();
+        let commands = &self.frame.display_list.commands;
+        for range in base {
+            self.renderer
+                .encode_commands(&commands[range], self.viewport, self.scale, gui, font);
+        }
+    }
+
+    /// Encodes only the anchored overlays; see [`Self::draw_base`].
+    pub(crate) fn draw_overlays(
+        &mut self,
+        gui: &mut ferrous_ui_render::GuiBatch,
+        font: &ferrous_font::Font,
+    ) {
+        let (_, overlays) = self.split_overlays();
+        let commands = &self.frame.display_list.commands;
+        for range in overlays {
+            self.renderer
+                .encode_commands(&commands[range], self.viewport, self.scale, gui, font);
+        }
+    }
+
+    /// The command ranges outside and inside the anchored overlays' paint
+    /// layers. `GUIMaker` wraps each in-window anchored overlay in a
+    /// `LayerPush` / `LayerPop` pair owned by the overlay's node.
+    fn split_overlays(&self) -> (Vec<std::ops::Range<usize>>, Vec<std::ops::Range<usize>>) {
+        use guimaker::display_list::DrawCommand;
+        let commands = &self.frame.display_list.commands;
+        let tree = self.ui.tree();
+        let mut base = Vec::new();
+        let mut overlays = Vec::new();
+        let mut start = 0;
+        let mut index = 0;
+        while index < commands.len() {
+            let anchored = matches!(
+                &commands[index],
+                DrawCommand::LayerPush { node, .. }
+                    if tree.node(*node).is_some_and(|node| node.style.anchor.is_some())
+            );
+            if !anchored {
+                index += 1;
+                continue;
+            }
+            if start < index {
+                base.push(start..index);
+            }
+            let mut depth = 0usize;
+            let mut end = index;
+            while end < commands.len() {
+                match &commands[end] {
+                    DrawCommand::LayerPush { .. } => depth += 1,
+                    DrawCommand::LayerPop { .. } => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                end += 1;
+            }
+            let end = (end + 1).min(commands.len());
+            overlays.push(index..end);
+            index = end;
+            start = end;
+        }
+        if start < commands.len() {
+            base.push(start..commands.len());
+        }
+        (base, overlays)
+    }
+
+    /// Whether `(x, y)` (physical pixels) is over one of the surface's own
+    /// controls, not over an empty slot a host paints into.
+    pub(crate) fn control_at(&mut self, x: f32, y: f32) -> bool {
+        let point = self.logical(f64::from(x), f64::from(y));
+        let generation = self.ui.hit_index().generation();
+        let Some(hit) = self.ui.hit_index_mut().pick(point, generation) else {
+            return false;
+        };
+        self.ui
+            .tree()
+            .node(hit)
+            .is_some_and(|node| node.kind != guimaker::view::NodeKind::Canvas)
     }
 }
 

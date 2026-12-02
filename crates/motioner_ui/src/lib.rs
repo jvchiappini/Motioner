@@ -100,9 +100,7 @@ pub use inspect::{
 };
 pub use json::Json;
 pub use labels::{content_label, transform_label};
-pub use layout::{
-    Hit, Layout, LeftTab, MenuAction, PanelSizes, Rect, Splitter, TopBarToggle, TransportButton,
-};
+pub use layout::{Hit, Layout, LeftTab, MenuAction, PanelSizes, Rect, Splitter, TransportButton};
 pub use motioner_dsl::structural::{LayerKind, StructuralCommand};
 
 /// The engine's startup trace, so the application binary can mark its own

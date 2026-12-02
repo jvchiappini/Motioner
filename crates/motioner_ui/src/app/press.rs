@@ -12,7 +12,7 @@ use crate::editor::channel_name;
 use crate::gizmo::{self, Handle};
 use crate::input::Modifiers;
 use crate::inspect::{self, FieldTarget};
-use crate::layout::{Hit, Layout, TopBarToggle, TransportButton};
+use crate::layout::{Hit, Layout, TransportButton};
 use crate::timeline_model::RowKind;
 
 impl PreviewApp {
@@ -76,12 +76,6 @@ impl PreviewApp {
             Hit::AssetView(view) => self.assets.view = Some(view),
             Hit::AssetRemoveUnused => {
                 self.run(&Command::RemoveUnusedAssets);
-            }
-            Hit::RecoverRestore => {
-                self.run(&Command::RestoreBackup);
-            }
-            Hit::RecoverDismiss => {
-                self.run(&Command::DismissRecovery);
             }
             Hit::ClipBody(outline) | Hit::ClipTrimStart(outline) | Hit::ClipTrimEnd(outline) => {
                 let kind = match hit {
@@ -162,17 +156,6 @@ impl PreviewApp {
                 self.run(&Command::ShowShy(on));
             }
             Hit::LayerChevron(row) => self.press_chevron(row, modifiers.alt),
-            Hit::Toggle(TopBarToggle::SafeArea) => {
-                let on = !self.editor.view().safe_area;
-                self.run(&Command::SafeArea(on));
-            }
-            Hit::SnapToggle => {
-                let on = !self.editor.view().snap;
-                self.run(&Command::Snap(on));
-            }
-            Hit::ZoomPill => {
-                self.run(&Command::ZoomFit);
-            }
             Hit::Canvas => {
                 if self.space_down {
                     // Space+drag pans the view; a Space tap without a drag
@@ -309,12 +292,8 @@ impl PreviewApp {
             Hit::OrphanRow(_)
             | Hit::Inspector
             | Hit::Scrub
-            | Hit::FileMenu
-            | Hit::ViewMenu
-            | Hit::ViewMenuItem(_)
             | Hit::AddMenu
             | Hit::AddMenuItem(_)
-            | Hit::OverridesChip
             | Hit::OverridesRow(_)
             | Hit::OverridesConvert(_)
             | Hit::OverridesConvertAll

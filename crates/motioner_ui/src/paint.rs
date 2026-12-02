@@ -104,8 +104,6 @@ impl HoverKey {
 pub enum PanelKind {
     /// Canvas frame, selection, guides and status cards.
     CanvasOverlays,
-    /// Top bar.
-    TopBar,
     /// Layers panel.
     Layers,
     /// Assets panel.
@@ -119,12 +117,6 @@ pub enum PanelKind {
     /// Keyed on the transport frame, so a scrub rebuilds only this small range
     /// while the main [`PanelKind::Timeline`] panel keeps hitting.
     TimelineLive,
-    /// Status bar.
-    Status,
-    /// File menu dropdown.
-    FileMenu,
-    /// View menu dropdown.
-    ViewMenu,
     /// Add Layer menu dropdown.
     AddMenu,
     /// Convert-on-open banner.
@@ -215,9 +207,6 @@ pub fn hover_code(hit: Option<Hit>, kind: PanelKind) -> u64 {
 /// Whether `kind` paints a different state while `hit` is under the pointer.
 fn hover_belongs(hit: Hit, kind: PanelKind) -> bool {
     match hit {
-        Hit::Toggle(_) | Hit::SnapToggle | Hit::ZoomPill | Hit::FileMenu | Hit::ViewMenu => {
-            kind == PanelKind::TopBar
-        }
         Hit::LayerRow(_)
         | Hit::LayerEye(_)
         | Hit::LayerLock(_)
@@ -248,7 +237,6 @@ fn hover_belongs(hit: Hit, kind: PanelKind) -> bool {
         | Hit::AssetAdd
         | Hit::AssetView(_)
         | Hit::AssetRemoveUnused => kind == PanelKind::Assets,
-        Hit::RecoverRestore | Hit::RecoverDismiss => kind == PanelKind::Status,
         _ => false,
     }
 }
@@ -1543,14 +1531,14 @@ mod tests {
         {
             let mut batch = GuiBatch::new();
             let mut p = Painter::for_test(&mut batch, &theme, metrics, &mut cache);
-            let key = p.panel_key(PanelKind::Status, 1, rect);
+            let key = p.panel_key(PanelKind::Timeline, 1, rect);
             p.panel(key, |p| p.fill(rect, [0.1, 0.1, 0.1, 1.0]));
         }
         cache.begin_frame();
         let damage = {
             let mut batch = GuiBatch::new();
             let mut p = Painter::for_test(&mut batch, &theme, metrics, &mut cache);
-            let key = p.panel_key(PanelKind::Status, 1, rect);
+            let key = p.panel_key(PanelKind::Timeline, 1, rect);
             p.panel(key, |p| p.fill(rect, [0.1, 0.1, 0.1, 1.0]));
             p.damage()
         };

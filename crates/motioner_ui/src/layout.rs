@@ -224,13 +224,6 @@ impl TransportButton {
     ];
 }
 
-/// A toggle in the top bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TopBarToggle {
-    /// Title/action safe-area guides on the canvas.
-    SafeArea,
-}
-
 /// Which list the left panel shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LeftTab {
@@ -354,8 +347,6 @@ impl ViewAction {
 pub enum Hit {
     /// A transport button.
     Transport(TransportButton),
-    /// A top-bar toggle.
-    Toggle(TopBarToggle),
     /// A row of the layers panel (index into the outline).
     LayerRow(usize),
     /// The visibility eye of a layer row.
@@ -402,22 +393,10 @@ pub enum Hit {
     InspectCopy,
     /// A canvas gizmo handle.
     Gizmo(crate::gizmo::Handle),
-    /// The snapping toggle in the top bar, left of the safe-area toggle.
-    SnapToggle,
-    /// The zoom readout in the top bar; clicking it fits the composition.
-    ZoomPill,
-    /// The File menu button.
-    FileMenu,
-    /// The View menu button.
-    ViewMenu,
-    /// One item of the View menu.
-    ViewMenuItem(usize),
     /// The Add Layer button in the layers-panel header.
     AddMenu,
     /// One row of the Add Layer menu.
     AddMenuItem(usize),
-    /// The "N edits as overrides" chip in the top bar.
-    OverridesChip,
     /// One row of the pending-overrides list.
     OverridesRow(usize),
     /// The "Convert" action of one pending-overrides row.
@@ -432,10 +411,6 @@ pub enum Hit {
     BakeConvert,
     /// Dismiss the open banner without converting.
     BakeDismiss,
-    /// Restore the offered backup.
-    RecoverRestore,
-    /// Dismiss the recovery offer.
-    RecoverDismiss,
     /// A timeline row (index into the timeline row model).
     TimelineRow(usize),
     /// The body of an audio clip bar (outline index).
@@ -507,7 +482,6 @@ impl Hit {
         }
         match self {
             Self::Transport(button) => pack(1, button as u64),
-            Self::Toggle(toggle) => pack(2, toggle as u64),
             Self::LayerRow(index) => pack(3, index as u64),
             Self::LayerEye(index) => pack(4, index as u64),
             Self::LayerLock(index) => pack(5, index as u64),
@@ -528,14 +502,8 @@ impl Hit {
             }
             Self::InspectCopy => pack(19, 0),
             Self::Gizmo(handle) => pack(20, handle as u64),
-            Self::SnapToggle => pack(21, 0),
-            Self::ZoomPill => pack(22, 0),
-            Self::FileMenu => pack(23, 0),
-            Self::ViewMenu => pack(24, 0),
-            Self::ViewMenuItem(index) => pack(25, index as u64),
             Self::AddMenu => pack(26, 0),
             Self::AddMenuItem(index) => pack(27, index as u64),
-            Self::OverridesChip => pack(28, 0),
             Self::OverridesRow(index) => pack(29, index as u64),
             Self::OverridesConvert(index) => pack(30, index as u64),
             Self::OverridesConvertAll => pack(31, 0),
@@ -543,8 +511,6 @@ impl Hit {
             Self::CodeClose => pack(33, 0),
             Self::BakeConvert => pack(34, 0),
             Self::BakeDismiss => pack(35, 0),
-            Self::RecoverRestore => pack(36, 0),
-            Self::RecoverDismiss => pack(37, 0),
             Self::TimelineRow(index) => pack(38, index as u64),
             Self::ClipBody(index) => pack(39, index as u64),
             Self::ClipTrimStart(index) => pack(40, index as u64),
@@ -631,22 +597,6 @@ pub struct Layout {
     pub timeline: TimelineLayout,
     /// Transport buttons, in [`TransportButton::ALL`] order.
     pub transport: [(TransportButton, Rect); 6],
-    /// Safe-area toggle in the top bar.
-    pub safe_area_toggle: Rect,
-    /// Snapping toggle in the top bar, left of the safe-area toggle.
-    pub snap_toggle: Rect,
-    /// Zoom readout in the top bar; a click fits the composition.
-    pub zoom_pill: Rect,
-    /// The File menu button in the top bar.
-    pub file_button: Rect,
-    /// The View menu button, right of the File button.
-    pub view_button: Rect,
-    /// The "N edits as overrides" chip in the top bar (empty when hidden).
-    pub overrides_chip: Rect,
-    /// "Restore" in the recovery strip.
-    pub recovery_restore: Rect,
-    /// "Dismiss" in the recovery strip.
-    pub recovery_dismiss: Rect,
     /// Splitter hit zones.
     pub splitters: [(Splitter, Rect); 3],
     /// Height of one layer/track row.
@@ -700,14 +650,6 @@ impl Layout {
             canvas: r.canvas,
             timeline,
             transport,
-            safe_area_toggle: r.safe_area_toggle,
-            snap_toggle: r.snap_toggle,
-            zoom_pill: r.zoom_pill,
-            file_button: r.file_button,
-            view_button: r.view_button,
-            overrides_chip: r.overrides_chip,
-            recovery_restore: r.recovery_restore,
-            recovery_dismiss: r.recovery_dismiss,
             splitters,
             row_h: m.px(size::ROW),
         }
@@ -978,58 +920,6 @@ impl Layout {
         Rect::new(self.timeline.names.x, y, self.timeline.rect.w, self.row_h)
     }
 
-    /// The File-menu items, laid out below the button.
-    #[must_use]
-    pub fn menu_items(&self) -> [(MenuAction, Rect); MenuAction::ALL.len()] {
-        let item_h = self.metrics.px(26.0);
-        let width = self.metrics.px(208.0);
-        let x = self.file_button.x;
-        let y = self.file_button.bottom() + self.metrics.px(size::GRID);
-        let mut items = [(MenuAction::New, Rect::default()); MenuAction::ALL.len()];
-        for (index, action) in MenuAction::ALL.into_iter().enumerate() {
-            items[index] = (
-                action,
-                Rect::new(x, y + index as f32 * item_h, width, item_h),
-            );
-        }
-        items
-    }
-
-    /// The menu item under `(x, y)`, when the pointer is over the dropdown.
-    #[must_use]
-    pub fn menu_hit(&self, x: f32, y: f32) -> Option<MenuAction> {
-        self.menu_items()
-            .into_iter()
-            .find(|(_, rect)| rect.contains(x, y))
-            .map(|(action, _)| action)
-    }
-
-    /// The View-menu items, laid out below its button.
-    #[must_use]
-    pub fn view_menu_items(&self) -> [(ViewAction, Rect); ViewAction::ALL.len()] {
-        let item_h = self.metrics.px(26.0);
-        let width = self.metrics.px(208.0);
-        let x = self.view_button.x;
-        let y = self.view_button.bottom() + self.metrics.px(size::GRID);
-        let mut items = [(ViewAction::Code, Rect::default()); ViewAction::ALL.len()];
-        for (index, action) in ViewAction::ALL.into_iter().enumerate() {
-            items[index] = (
-                action,
-                Rect::new(x, y + index as f32 * item_h, width, item_h),
-            );
-        }
-        items
-    }
-
-    /// The View-menu item under `(x, y)`.
-    #[must_use]
-    pub fn view_menu_hit(&self, x: f32, y: f32) -> Option<ViewAction> {
-        self.view_menu_items()
-            .into_iter()
-            .find(|(_, rect)| rect.contains(x, y))
-            .map(|(action, _)| action)
-    }
-
     /// The floating pending-overrides list, centred over the canvas.
     #[must_use]
     pub fn overrides_list(&self) -> Rect {
@@ -1181,23 +1071,10 @@ impl Layout {
         if let Some((button, _)) = self.transport.iter().find(|(_, r)| r.contains(x, y)) {
             return Some(Hit::Transport(*button));
         }
-        if self.safe_area_toggle.contains(x, y) {
-            return Some(Hit::Toggle(TopBarToggle::SafeArea));
-        }
-        if self.snap_toggle.contains(x, y) {
-            return Some(Hit::SnapToggle);
-        }
-        if self.zoom_pill.contains(x, y) {
-            return Some(Hit::ZoomPill);
-        }
-        if self.file_button.contains(x, y) {
-            return Some(Hit::FileMenu);
-        }
-        if self.recovery_restore.contains(x, y) {
-            return Some(Hit::RecoverRestore);
-        }
-        if self.recovery_dismiss.contains(x, y) {
-            return Some(Hit::RecoverDismiss);
+        // The top bar and the status bar are the GUIMaker shell's; their
+        // controls answer their own pointer (`crate::shell::ShellMsg`).
+        if self.top_bar.contains(x, y) || self.status_bar.contains(x, y) {
+            return None;
         }
         if self.layer_filter().contains(x, y) {
             return Some(Hit::LayerFilter);
@@ -1547,10 +1424,11 @@ mod tests {
             layout.hit(canvas.center_x(), canvas.center_y(), 4, 0.0, 0.0),
             Some(Hit::Canvas)
         );
-        let toggle = layout.safe_area_toggle;
+        let toggle = layout.top_bar;
         assert_eq!(
             layout.hit(toggle.center_x(), toggle.center_y(), 4, 0.0, 0.0),
-            Some(Hit::Toggle(TopBarToggle::SafeArea))
+            None,
+            "the top bar is GUIMaker's: its controls route through GuiSurface::control_at"
         );
         assert_eq!(layout.hit(-1.0, 10.0, 4, 0.0, 0.0), None);
     }

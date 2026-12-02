@@ -14,7 +14,6 @@ pub mod inspector;
 pub mod layers;
 pub mod overrides;
 pub mod timeline;
-pub mod top_bar;
 
 use motioner_core::{Document, FrameRate};
 
@@ -150,10 +149,6 @@ pub struct View<'a> {
     pub left_tab: crate::LeftTab,
     /// Project assets.
     pub assets: &'a crate::AssetsModel,
-    /// The File-menu item under the pointer.
-    pub menu_hover: Option<crate::MenuAction>,
-    /// The View-menu item under the pointer.
-    pub view_menu_hover: Option<crate::layout::ViewAction>,
     /// Whether the Add Layer menu is open.
     pub add_menu_open: bool,
     /// The Add Layer menu row under the pointer.
@@ -280,13 +275,6 @@ impl View<'_> {
                     _ => None,
                 })
                 .unwrap_or(self.layout.inspector.header),
-            Hit::Toggle(_) => self.layout.safe_area_toggle,
-            Hit::SnapToggle => self.layout.snap_toggle,
-            Hit::ZoomPill => self.layout.zoom_pill,
-            Hit::FileMenu => self.layout.file_button,
-            Hit::ViewMenu => self.layout.view_button,
-            Hit::RecoverRestore => self.layout.recovery_restore,
-            Hit::RecoverDismiss => self.layout.recovery_dismiss,
             Hit::Gizmo(handle) => self.gizmo_handle_rect(handle),
             _ => return None,
         })

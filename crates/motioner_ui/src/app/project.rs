@@ -695,16 +695,13 @@ impl PreviewApp {
             return false;
         }
         let (mx, my) = ctx.input.mouse_pos_f32();
-        if layout.file_button.contains(mx, my) {
-            self.menu_open = !self.menu_open;
-            self.add_menu_open = false;
-            self.view_menu_open = false;
-            return true;
-        }
-        if layout.view_button.contains(mx, my) {
-            self.view_menu_open = !self.view_menu_open;
-            self.menu_open = false;
-            self.add_menu_open = false;
+        // A press on one of the shell's controls (the bars, an open menu) is
+        // the shell's: its message arrives on release.
+        if self
+            .shell_ui
+            .as_mut()
+            .is_some_and(|surface| surface.control_at(mx, my))
+        {
             return true;
         }
         if layout.add_button().contains(mx, my) {
@@ -712,12 +709,6 @@ impl PreviewApp {
             self.menu_open = false;
             self.view_menu_open = false;
             return true;
-        }
-        if self.view_menu_open {
-            if let Some(action) = layout.view_menu_hit(mx, my) {
-                self.dispatch_view(action);
-                return true;
-            }
         }
         if self.add_menu_open {
             if let Some(index) = layout.add_menu_hit(mx, my) {
@@ -732,9 +723,6 @@ impl PreviewApp {
                 }
                 return true;
             }
-        }
-        if self.overrides_chip_clicked(layout, mx, my) {
-            return true;
         }
         if self.overrides_open && self.overrides_clicked(layout, mx, my) {
             return true;
@@ -759,10 +747,7 @@ impl PreviewApp {
             self.view_menu_open = false;
             return false;
         }
-        if let Some(action) = layout.menu_hit(mx, my) {
-            self.dispatch_menu(action);
-            return true;
-        }
+        // A press outside the open File menu closes it.
         self.menu_open = false;
         false
     }
@@ -790,15 +775,6 @@ impl PreviewApp {
                 }
             }
         }
-    }
-
-    /// The overrides chip toggles the pending list.
-    fn overrides_chip_clicked(&mut self, layout: &crate::Layout, mx: f32, my: f32) -> bool {
-        if self.editor.session().overrides().is_empty() || !layout.overrides_chip.contains(mx, my) {
-            return false;
-        }
-        self.overrides_open = !self.overrides_open;
-        true
     }
 
     /// Clicks inside the pending-overrides list.

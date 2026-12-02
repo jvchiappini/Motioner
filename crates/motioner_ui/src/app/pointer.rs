@@ -256,13 +256,10 @@ impl PreviewApp {
     /// panel rectangle before it is reached, and skipping it cannot change
     /// the result because it was already the fallback.
     pub(super) fn hover_at(&self, layout: &Layout, mx: f32, my: f32) -> Option<Hit> {
-        // The status bar has no hit target except the two recovery buttons.
-        // Outside those, the base layout ends in `None` for this strip, so a
-        // pointer resting there pays three rectangle tests and nothing else.
-        if layout.status_bar.contains(mx, my)
-            && !layout.recovery_restore.contains(mx, my)
-            && !layout.recovery_dismiss.contains(mx, my)
-        {
+        // The top and status bars are GUIMaker's: their controls route
+        // through `GuiSurface::control_at`, so the base layout has nothing
+        // there and a pointer resting on them pays two rectangle tests.
+        if layout.top_bar.contains(mx, my) || layout.status_bar.contains(mx, my) {
             return None;
         }
         self.hit_inspector(layout, mx, my)
@@ -690,9 +687,6 @@ impl PreviewApp {
                 None,
                 Some(
                     Hit::Transport(_)
-                    | Hit::Toggle(_)
-                    | Hit::SnapToggle
-                    | Hit::ZoomPill
                     | Hit::LayerRow(_)
                     | Hit::LayerEye(_)
                     | Hit::LayerLock(_)

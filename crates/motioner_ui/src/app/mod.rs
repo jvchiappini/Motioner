@@ -35,7 +35,7 @@ use crate::editor::{Editor, Effect};
 use crate::gizmo::Guide;
 use crate::input::{command_for, Modifiers, Toggles};
 use crate::inspect::{self, Editing, FieldTarget};
-use crate::layout::{Hit, Layout, Rect, TopBarToggle, TransportButton};
+use crate::layout::{Hit, Layout, Rect, TransportButton};
 use crate::paint::Painter;
 use crate::panels::{self, OrphanRow, Stats, TooltipRequest, View};
 use crate::text_field::{EditKey, TextEdit};
@@ -178,8 +178,6 @@ pub(crate) struct PreviewApp {
     add_menu_hover: Option<usize>,
     /// Whether the View menu is open.
     view_menu_open: bool,
-    /// The View-menu item under the pointer.
-    view_menu_hover: Option<crate::layout::ViewAction>,
     /// Whether the pending-overrides list is open.
     overrides_open: bool,
     /// Whether the read-only code panel is open.
@@ -459,7 +457,6 @@ impl PreviewApp {
             add_menu_open: false,
             add_menu_hover: None,
             view_menu_open: false,
-            view_menu_hover: None,
             overrides_open: false,
             code_open: false,
             bake_offer: false,
@@ -1006,6 +1003,50 @@ impl PreviewApp {
         }
     }
 
+    /// Applies one message from the shell's controls.
+    fn on_shell(&mut self, message: crate::shell::ShellMsg) {
+        use crate::shell::ShellMsg;
+        match message {
+            ShellMsg::ToggleFileMenu => {
+                self.menu_open = !self.menu_open;
+                self.view_menu_open = false;
+                self.add_menu_open = false;
+            }
+            ShellMsg::ToggleViewMenu => {
+                self.view_menu_open = !self.view_menu_open;
+                self.menu_open = false;
+                self.add_menu_open = false;
+            }
+            ShellMsg::File(action) => {
+                self.menu_open = false;
+                self.dispatch_menu(action);
+            }
+            ShellMsg::View(action) => self.dispatch_view(action),
+            ShellMsg::Snap => {
+                let on = !self.editor.view().snap;
+                self.run(&Command::Snap(on));
+            }
+            ShellMsg::SafeArea => {
+                let on = !self.editor.view().safe_area;
+                self.run(&Command::SafeArea(on));
+            }
+            ShellMsg::ZoomFit => {
+                self.run(&Command::ZoomFit);
+            }
+            ShellMsg::Overrides => {
+                if !self.editor.session().overrides().is_empty() {
+                    self.overrides_open = !self.overrides_open;
+                }
+            }
+            ShellMsg::Restore => {
+                self.run(&Command::RestoreBackup);
+            }
+            ShellMsg::Dismiss => {
+                self.run(&Command::DismissRecovery);
+            }
+        }
+    }
+
     fn relayout(&mut self, ctx: &mut AppContext<'_>) -> Layout {
         // T-GUI-0002 step 2: the `GUIMaker` shell lays the editor out; the
         // layout is read back from its keyed areas and controls.
@@ -1015,7 +1056,22 @@ impl PreviewApp {
             .shell_ui
             .get_or_insert_with(|| Box::new(crate::gui::GuiSurface::new(crate::theme::ui_theme())));
         surface.resize(ctx.window_size, scale);
-        let _ = surface.paint(&crate::shell::view(&model), ctx);
+        let messages = surface.paint(&crate::shell::view(&model), ctx);
+        if !messages.is_empty() {
+            // A control changed the editor (a menu opened, a toggle flipped):
+            // apply it, then paint the shell once more with the new state.
+            for message in messages {
+                self.on_shell(message);
+            }
+            let model = self.shell_model(ctx, scale);
+            if let Some(surface) = self.shell_ui.as_mut() {
+                let _ = surface.paint(&crate::shell::view(&model), ctx);
+            }
+            ctx.request_redraw();
+        }
+        let Some(surface) = self.shell_ui.as_ref() else {
+            unreachable!("the shell surface was just created");
+        };
         let rects = crate::shell::ShellRects::read(surface.ui(), scale);
         let layout = Layout::from_shell(&rects, scale);
         self.layout = Some(layout);
@@ -1699,10 +1755,6 @@ impl PreviewApp {
                 };
                 (label, Some(key), anchor)
             }
-            Hit::Toggle(TopBarToggle::SafeArea) => {
-                ("Safe areas", Some("G"), layout.safe_area_toggle)
-            }
-            Hit::SnapToggle => ("Snap to guides and layers", None, layout.snap_toggle),
             Hit::AssetAdd => (
                 "Import media into the project",
                 None,
@@ -1719,11 +1771,6 @@ impl PreviewApp {
                 "Used by the layers shown in the \u{00d7}N column",
                 None,
                 Rect::default(),
-            ),
-            Hit::ZoomPill => (
-                "Fit the canvas to the composition",
-                Some("F"),
-                layout.zoom_pill,
             ),
             Hit::OrphanRebind(_) => (
                 "Re-bind this override to the suggested layer",
@@ -1994,22 +2041,12 @@ impl PreviewApp {
         let copied = self.copied_at.is_some_and(|at| at.elapsed() < COPIED_PULSE);
         let tooltip = self.tooltip(&layout);
         let (mouse_x, mouse_y) = ctx.input.mouse_pos_f32();
-        let menu_hover = if self.menu_open {
-            layout.menu_hit(mouse_x, mouse_y)
-        } else {
-            None
-        };
         let add_menu_hover = if self.add_menu_open {
             layout.add_menu_hit(mouse_x, mouse_y)
         } else {
             None
         };
         self.add_menu_hover = add_menu_hover;
-        self.view_menu_hover = if self.view_menu_open {
-            layout.view_menu_hit(mouse_x, mouse_y)
-        } else {
-            None
-        };
         let override_rows = self.editor.override_rows();
         let code_panel = self.editor.code_panel();
         let editor = &self.editor;
@@ -2065,8 +2102,6 @@ impl PreviewApp {
             show_shy: editor.show_shy(),
             graph: editor.graph(),
             retime_delta: self.pointer.retime_delta(),
-            menu_hover,
-            view_menu_hover: self.view_menu_hover,
             add_menu_open: self.add_menu_open,
             add_menu_hover,
             override_rows: &override_rows,
@@ -2099,7 +2134,7 @@ impl PreviewApp {
         // T-GUI-0002 step 2: the shell's chrome (bars, panel surfaces and
         // dividers) goes first; the panels Motioner still paints go on top.
         if let Some(surface) = self.shell_ui.as_mut() {
-            surface.draw_into(dc.gui, dc.font);
+            surface.draw_base(dc.gui, dc.font);
         }
         self.panel_cache.begin_frame();
         let mut p = Painter::cached(
@@ -2133,14 +2168,6 @@ impl PreviewApp {
         }
         if self.file_drop_hover {
             draw_drop_hover(&mut p, &layout, mouse_x, mouse_y);
-        }
-        if self.menu_open {
-            p.layer();
-            panels::top_bar::draw_menu(&mut p, &view);
-        }
-        if self.view_menu_open {
-            p.layer();
-            panels::top_bar::draw_view_menu(&mut p, &view);
         }
         if self.add_menu_open {
             p.layer();
@@ -2198,6 +2225,10 @@ impl PreviewApp {
         }
         let target = self.ui_target.get_or_insert_with(UiDamageTarget::default);
         target.record(&damage.rects, damage.full);
+        // The shell's open menus go above every panel Motioner painted.
+        if let Some(surface) = self.shell_ui.as_mut() {
+            surface.draw_overlays(dc.gui, dc.font);
+        }
     }
 }
 
@@ -2602,6 +2633,46 @@ mod tests {
         assert!(
             !Rc::ptr_eq(&facts, &after),
             "toggling shy must refresh the facts"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn shell_messages_open_close_and_apply() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::shell::{OpenMenu, ShellMsg};
+        let (editor, _dir) = hello_editor("shell")?;
+        let mut app = preview(editor);
+        let open = |app: &PreviewApp| match (app.menu_open, app.view_menu_open) {
+            (true, false) => OpenMenu::File,
+            (false, true) => OpenMenu::View,
+            (false, false) => OpenMenu::None,
+            (true, true) => panic!("two menus open at once"),
+        };
+
+        app.on_shell(ShellMsg::ToggleFileMenu);
+        assert_eq!(open(&app), OpenMenu::File);
+        app.on_shell(ShellMsg::ToggleViewMenu);
+        assert_eq!(open(&app), OpenMenu::View, "View replaces File");
+        app.on_shell(ShellMsg::ToggleViewMenu);
+        assert_eq!(open(&app), OpenMenu::None, "a second click closes");
+
+        app.on_shell(ShellMsg::ToggleViewMenu);
+        app.on_shell(ShellMsg::View(crate::layout::ViewAction::Code));
+        assert_eq!(open(&app), OpenMenu::None, "an item closes its menu");
+        assert!(app.code_open, "and dispatches");
+
+        let snap = app.editor.view().snap;
+        app.on_shell(ShellMsg::Snap);
+        assert_eq!(app.editor.view().snap, !snap);
+        let safe = app.editor.view().safe_area;
+        app.on_shell(ShellMsg::SafeArea);
+        assert_eq!(app.editor.view().safe_area, !safe);
+        app.editor.view_mut().zoom = Some(3.0);
+        app.on_shell(ShellMsg::ZoomFit);
+        assert_eq!(
+            app.editor.view().zoom,
+            None,
+            "zoom fit drops the manual zoom"
         );
         Ok(())
     }
