@@ -89,6 +89,7 @@ Usage:
                    [--exit-after-frames N] [--exit-after-seconds F] [--hidden]
                    [--new-project]
   motioner --help
+  motioner --version
 
 A project is a `<name>.motioner/` folder (D-0045); every command also accepts
 its folder, its `project.motion` or one of its composition files. A loose
@@ -166,6 +167,8 @@ enum Command {
     Tool(toolcmd::ToolArgs),
     /// Print usage.
     Help,
+    /// Print the version.
+    Version,
     /// Open the start screen with no project.
     Desktop(DesktopArgs),
     /// Import media files into a project.
@@ -399,6 +402,10 @@ fn run(args: &[OsString]) -> Result<bool, Failure> {
             println!("{HELP}\n\n{}", agent::command_help());
             Ok(true)
         }
+        Command::Version => {
+            println!("motioner {}", env!("CARGO_PKG_VERSION"));
+            Ok(true)
+        }
         Command::Info(args) => run_info(&args).map(|()| true),
         Command::New(args) => run_new(&args).map(|()| true),
         Command::Migrate(args) => run_migrate(&args).map(|()| true),
@@ -437,6 +444,9 @@ fn parse(args: &[OsString]) -> Result<Command> {
     };
     if first == "--help" || first == "-h" {
         return Ok(Command::Help);
+    }
+    if first == "--version" || first == "-V" {
+        return Ok(Command::Version);
     }
     let rest = &args[1..];
     match first {
@@ -2476,6 +2486,7 @@ mod tests {
             Command::Desktop(super::DesktopArgs::default())
         );
         assert_eq!(parse(&args(&["--help"])).unwrap(), Command::Help);
+        assert_eq!(parse(&args(&["--version"])).unwrap(), Command::Version);
     }
 
     #[test]
