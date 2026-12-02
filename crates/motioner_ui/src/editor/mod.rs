@@ -262,7 +262,7 @@ pub struct Editor {
     transport: Transport,
     outline: Vec<OutlineRow>,
     timeline: TimelineRows,
-    inspector: InspectModel,
+    inspector: std::rc::Rc<InspectModel>,
     inspector_frame: Option<Frame>,
     expanded: BTreeSet<usize>,
     pinned: BTreeSet<usize>,
@@ -325,7 +325,7 @@ impl Editor {
             transport,
             outline: Vec::new(),
             timeline: TimelineRows::default(),
-            inspector: empty_inspector(),
+            inspector: std::rc::Rc::new(empty_inspector()),
             inspector_frame: None,
             expanded: BTreeSet::new(),
             pinned: BTreeSet::new(),
@@ -455,7 +455,7 @@ impl Editor {
         self.transport = Transport::new(rate, duration);
         self.outline.clear();
         self.timeline = TimelineRows::default();
-        self.inspector = empty_inspector();
+        self.inspector = std::rc::Rc::new(empty_inspector());
         self.inspector_frame = None;
         self.expanded.clear();
         self.pinned.clear();
@@ -540,6 +540,13 @@ impl Editor {
     #[must_use]
     pub fn inspector(&self) -> &InspectModel {
         &self.inspector
+    }
+
+    /// The inspector model, shared (the `GUIMaker` shell holds it per frame
+    /// without cloning the rows).
+    #[must_use]
+    pub fn inspector_shared(&self) -> std::rc::Rc<InspectModel> {
+        std::rc::Rc::clone(&self.inspector)
     }
 
     /// Expanded outline rows.
@@ -1003,7 +1010,7 @@ impl Editor {
         let frame = self.frame();
         self.inspector_frame = Some(frame);
         let Some(document) = self.session.document() else {
-            self.inspector = empty_inspector();
+            self.inspector = std::rc::Rc::new(empty_inspector());
             return;
         };
         let fallback = self
@@ -1073,7 +1080,7 @@ impl Editor {
                 }
             }
         }
-        self.inspector = model;
+        self.inspector = std::rc::Rc::new(model);
     }
 
     /// Reloads both files from disk. Returns `false` (keeping the last good

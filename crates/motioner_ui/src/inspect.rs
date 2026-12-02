@@ -17,7 +17,6 @@ use motioner_eval::sample;
 
 use crate::layout::Rect;
 use crate::text_field::TextEdit;
-use crate::theme::{size, Metrics};
 
 /// Which axis of a vector property a field edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1689,230 +1688,14 @@ pub struct Layout {
     pub height: f32,
 }
 
-/// Lays the selected layer's header out and returns the next `y`.
-fn layout_header(
-    model: &Model,
-    left: f32,
-    right: f32,
-    y: f32,
-    m: Metrics,
-    items: &mut Vec<Item>,
-) -> f32 {
-    if model.header.is_none() {
-        return y;
-    }
-    let h = m.px(56.0);
-    let rect = Rect::new(left, y, (right - left).max(0.0), h);
-    let copy = Rect::new(right - m.px(44.0), y + m.px(36.0), m.px(44.0), m.px(16.0));
-    items.push(Item::Header { rect, copy });
-    y + h + m.px(size::GRID * 3.0)
-}
-
-/// Lays `model` out inside `body`, scrolled by `scroll`.
-#[must_use]
-#[allow(clippy::too_many_lines)] // one branch per row value kind
-pub fn layout(model: &Model, body: Rect, scroll: f32, m: Metrics) -> Layout {
-    let pad = m.px(size::PAD);
-    let row_h = m.px(28.0);
-    let field_h = m.px(24.0);
-    // Channel rows start with a fixed key column (stopwatch, then the key
-    // diamond) so the diamond never touches the label; the label column
-    // after it is wide enough for "Anchor X".
-    let key_column = m.px(36.0);
-    let label_column = m.px(104.0);
-    let gap = m.px(size::GRID * 2.0);
-    let left = body.x + pad;
-    let right = body.right() - pad;
-    let value_x = left + label_column;
-    let value_w = (right - value_x).max(0.0);
-    let mut y = body.y - scroll + m.px(size::GRID * 3.0);
-    let top = y;
-    let mut items = Vec::new();
-
-    y = layout_header(model, left, right, y, m, &mut items);
-
-    let mut section = "";
-    for (index, row) in model.rows.iter().enumerate() {
-        if row.section != section {
-            section = row.section;
-            let rect = Rect::new(left, y, (right - left).max(0.0), m.px(24.0));
-            items.push(Item::Section {
-                title: section,
-                rect,
-            });
-            y += m.px(24.0);
-        }
-        let height = match row.value {
-            RowValue::Ease { .. } => ease_grid_height(m) + row_h,
-            RowValue::Blend { .. } => blend_grid_height(m) + row_h,
-            _ => row_h,
-        };
-        let rect = Rect::new(left, y, (right - left).max(0.0), height);
-        let line = Rect::new(left, y, rect.w, row_h);
-        let stopwatch = row.channel.as_ref().map(|_| {
-            Rect::new(
-                left,
-                (line.center_y() - m.px(8.0)).round(),
-                m.px(16.0),
-                m.px(16.0),
-            )
-        });
-        let diamond = row.channel.as_ref().map(|_| {
-            let side = m.px(10.0);
-            Rect::new(
-                left + m.px(21.0),
-                (line.center_y() - side * 0.5).round(),
-                side,
-                side,
-            )
-        });
-        let label_x = left
-            + if row.channel.is_some() {
-                key_column
-            } else {
-                0.0
-            };
-        let label = Rect::new(label_x, y, (value_x - gap - label_x).max(0.0), row_h);
-        let field_y = (line.center_y() - field_h * 0.5).round();
-        let mut fields = Vec::new();
-        let mut segments = Vec::new();
-        match &row.value {
-            RowValue::Pair { left: a, right: b } => {
-                let half = ((value_w - gap) * 0.5).floor();
-                fields.push((Rect::new(value_x, field_y, half, field_h), a.target));
-                fields.push((
-                    Rect::new(value_x + half + gap, field_y, half, field_h),
-                    b.target,
-                ));
-            }
-            RowValue::Single(f) => {
-                fields.push((Rect::new(value_x, field_y, value_w, field_h), f.target));
-            }
-            RowValue::Color { target, .. } | RowValue::Text { target, .. } => {
-                fields.push((Rect::new(value_x, field_y, value_w, field_h), *target));
-            }
-            RowValue::Align { target, .. } => {
-                let seg_w = (value_w / 3.0).floor();
-                segments = (0..3)
-                    .map(|i| Rect::new(value_x + seg_w * i as f32, field_y, seg_w, field_h))
-                    .collect();
-                fields.push((Rect::new(value_x, field_y, seg_w * 3.0, field_h), *target));
-            }
-            RowValue::Ease { .. } => {
-                segments = ease_tiles(Rect::new(left, y + row_h, rect.w, ease_grid_height(m)), m);
-            }
-            RowValue::Blend { .. } => {
-                segments = blend_tiles(Rect::new(left, y + row_h, rect.w, blend_grid_height(m)), m);
-            }
-            RowValue::EffectOps { .. } | RowValue::EffectAdd => {
-                let seg_w = (value_w / 3.0).floor();
-                segments = (0..3)
-                    .map(|i| Rect::new(value_x + seg_w * i as f32, field_y, seg_w, field_h))
-                    .collect();
-            }
-            RowValue::TextAnimAdd => {
-                let seg_w = (value_w / 3.0).floor();
-                segments = (0..3)
-                    .map(|i| Rect::new(value_x + seg_w * i as f32, field_y, seg_w, field_h))
-                    .collect();
-            }
-            RowValue::TextAnimRemove { .. }
-            | RowValue::MaskSource { .. }
-            | RowValue::Cycle { .. }
-            | RowValue::Toggle { .. } => {
-                segments = vec![Rect::new(value_x, field_y, value_w, field_h)];
-            }
-            RowValue::MaskMode { .. } => {
-                let seg_w = (value_w / 2.0).floor();
-                segments = (0..2)
-                    .map(|i| Rect::new(value_x + seg_w * i as f32, field_y, seg_w, field_h))
-                    .collect();
-            }
-            RowValue::MaskInvert { .. } => {
-                let seg_w = (value_w / 3.0).floor();
-                segments = (0..3)
-                    .map(|i| Rect::new(value_x + seg_w * i as f32, field_y, seg_w, field_h))
-                    .collect();
-            }
-            RowValue::ReadOnly(_) => {
-                fields.push((
-                    Rect::new(value_x, field_y, value_w, field_h),
-                    FieldTarget::None,
-                ));
-            }
-        }
-        items.push(Item::Row {
-            index,
-            rect,
-            label,
-            stopwatch,
-            diamond,
-            fields,
-            segments,
-        });
-        y += height;
-    }
-    let height = (y - top).max(0.0) + pad;
-    Layout { items, height }
-}
-
-/// Columns of the ease grid.
-const EASE_COLUMNS: usize = 3;
-/// Height of one ease tile (curve preview over its name).
-const EASE_TILE: f32 = 52.0;
-
-/// Height of the ease grid below the "Ease" label.
-fn ease_grid_height(m: Metrics) -> f32 {
-    let rows = motioner_core::Ease::ALL.len().div_ceil(EASE_COLUMNS);
-    let gap = m.px(size::GRID);
-    m.px(EASE_TILE) * rows as f32 + gap * (rows as f32 - 1.0) + m.px(size::GRID)
-}
-
 /// Short labels for the blend tiles, in [`motioner_core::BlendMode::ALL`] order.
 pub const BLEND_LABELS: [&str; 7] = [
     "Normal", "Add", "Mult", "Screen", "Overlay", "Darken", "Lighten",
 ];
 
-/// Height of the blend grid below the "Blend" label.
-fn blend_grid_height(m: Metrics) -> f32 {
-    let rows = motioner_core::BlendMode::ALL.len().div_ceil(4);
-    let gap = m.px(size::GRID);
-    m.px(24.0) * rows as f32 + gap * (rows as f32 - 1.0) + m.px(size::GRID)
-}
-
-/// One tile per blend mode, four per row.
-fn blend_tiles(area: Rect, m: Metrics) -> Vec<Rect> {
-    const COLUMNS: usize = 4;
-    let gap = m.px(size::GRID);
-    let w = ((area.w - gap * (COLUMNS as f32 - 1.0)) / COLUMNS as f32).floor();
-    let h = m.px(24.0);
-    (0..motioner_core::BlendMode::ALL.len())
-        .map(|index| {
-            let column = (index % COLUMNS) as f32;
-            let row = (index / COLUMNS) as f32;
-            Rect::new(area.x + (w + gap) * column, area.y + (h + gap) * row, w, h)
-        })
-        .collect()
-}
-
-/// One tile per ease, in [`motioner_core::Ease::ALL`] order.
-fn ease_tiles(area: Rect, m: Metrics) -> Vec<Rect> {
-    let gap = m.px(size::GRID);
-    let w = ((area.w - gap * (EASE_COLUMNS as f32 - 1.0)) / EASE_COLUMNS as f32).floor();
-    let h = m.px(EASE_TILE);
-    (0..motioner_core::Ease::ALL.len())
-        .map(|index| {
-            let column = (index % EASE_COLUMNS) as f32;
-            let row = (index / EASE_COLUMNS) as f32;
-            Rect::new(area.x + (w + gap) * column, area.y + (h + gap) * row, w, h)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Metrics;
     use motioner_core::{OverrideAction, OverrideEntry, OverrideValue};
 
     const HELLO: &str = include_str!(concat!(
@@ -1922,10 +1705,6 @@ mod tests {
 
     fn hello() -> Document {
         motioner_dsl::run(HELLO, &motioner_dsl::Limits::default()).unwrap()
-    }
-
-    fn body() -> Rect {
-        Rect::new(0.0, 0.0, 320.0, 2000.0)
     }
 
     fn field_of<'a>(model: &'a Model, label: &str) -> &'a Row {
@@ -2052,66 +1831,6 @@ mod tests {
     }
 
     #[test]
-    fn layout_matches_the_model_and_has_no_overlaps() {
-        let document = hello();
-        let title = document.roots()[0];
-        let model = inspect_node(
-            &document,
-            title,
-            0,
-            None,
-            "Title",
-            &[],
-            MediaState::default(),
-        )
-        .unwrap();
-        let m = Metrics::new(1.0);
-        let out = layout(&model, body(), 0.0, m);
-        let rows: Vec<&Item> = out
-            .items
-            .iter()
-            .filter(|item| matches!(item, Item::Row { .. }))
-            .collect();
-        assert_eq!(rows.len(), model.rows.len());
-        for pair in out.items.windows(2) {
-            let a = item_rect(&pair[0]);
-            let b = item_rect(&pair[1]);
-            assert!(
-                a.bottom() <= b.y + 1e-3 || b.bottom() <= a.y + 1e-3,
-                "items overlap: {a:?} {b:?}"
-            );
-        }
-        for item in &out.items {
-            if let Item::Row {
-                fields, diamond, ..
-            } = item
-            {
-                for (rect, _) in fields {
-                    assert!(rect.w > 0.0 && rect.h > 0.0);
-                }
-                if let Some(diamond) = diamond {
-                    assert!(diamond.right() <= fields.first().map_or(f32::INFINITY, |(r, _)| r.x));
-                }
-            }
-        }
-        // Scrolling moves everything up by the same amount.
-        let scrolled = layout(&model, body(), 40.0, m);
-        if let (Some(Item::Row { rect: a, .. }), Some(Item::Row { rect: b, .. })) =
-            (out.items.get(1), scrolled.items.get(1))
-        {
-            assert!((a.y - b.y - 40.0).abs() < 1e-3);
-        }
-    }
-
-    fn item_rect(item: &Item) -> Rect {
-        match item {
-            Item::Section { rect, .. } | Item::Header { rect, .. } | Item::Row { rect, .. } => {
-                *rect
-            }
-        }
-    }
-
-    #[test]
     fn content_rows_match_the_node_kind() {
         let document = hello();
         let rows = crate::outline_rows(&document);
@@ -2185,27 +1904,6 @@ mod tests {
             .channel
             .as_ref()
             .is_some_and(|channel| !channel.keyed));
-    }
-
-    #[test]
-    fn composition_rows_are_read_only() {
-        let document = hello();
-        let model = inspect_comp(document.composition(), 10);
-        assert!(model.header.is_none());
-        let m = Metrics::new(1.0);
-        let out = layout(&model, body(), 0.0, m);
-        // Only the background swatch is clickable, and it writes nothing.
-        assert!(out.items.iter().all(|item| match item {
-            Item::Row {
-                fields, segments, ..
-            } => {
-                segments.is_empty()
-                    && fields
-                        .iter()
-                        .all(|(_, target)| *target == FieldTarget::None)
-            }
-            _ => true,
-        }));
     }
 
     #[test]

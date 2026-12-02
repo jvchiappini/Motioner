@@ -34,7 +34,7 @@ use crate::control::{ControlServer, Pending, Request};
 use crate::editor::{Editor, Effect};
 use crate::gizmo::Guide;
 use crate::input::{command_for, Modifiers, Toggles};
-use crate::inspect::{self, Editing, FieldTarget};
+use crate::inspect::{Editing, FieldTarget};
 use crate::layout::{Hit, Layout, Rect, TransportButton};
 use crate::paint::Painter;
 use crate::panels::{self, OrphanRow, Stats, TooltipRequest, View};
@@ -101,6 +101,9 @@ pub(crate) struct PreviewApp {
     inspector_layout: InspectLayout,
     editing: Option<Editing>,
     field_error: Option<FieldTarget>,
+    /// The field being typed into as the shell last painted it; a change
+    /// after the paint (a key, a click that starts typing) asks for a frame.
+    painted_editing: Option<Editing>,
     painter: Option<LivePainter>,
     /// Generation whose images the painter has uploaded.
     painter_generation: Option<u64>,
@@ -407,6 +410,7 @@ impl PreviewApp {
             },
             editing: None,
             field_error: None,
+            painted_editing: None,
             painter: None,
             painter_generation: None,
             blur: blur::BlurPreview::new(blur_fonts),
@@ -672,6 +676,9 @@ impl PreviewApp {
     /// debounced write and the session heartbeat.
     fn schedule_idle_work(&mut self, ctx: &mut AppContext<'_>) {
         let now = Instant::now();
+        if self.editing != self.painted_editing {
+            ctx.request_redraw();
+        }
         if self.editor.transport().is_playing() {
             // Pace the loop on the composition's own frame boundary against
             // the presentation clock, not a fixed 16 ms budget: 60 fps content
@@ -846,21 +853,19 @@ impl PreviewApp {
     }
 
     fn layout_inspector(&mut self) {
-        let Some(layout) = self.layout else {
+        let (Some(layout), Some(surface)) = (self.layout, self.shell_ui.as_ref()) else {
             return;
         };
-        let body = layout.inspector.body;
-        let mut scroll = self.scroll_px(PanelId::Inspector);
-        self.inspector_layout =
-            inspect::layout(self.editor.inspector(), body, scroll, layout.metrics);
+        self.inspector_layout = crate::inspector_view::read_layout(
+            surface.ui(),
+            layout.metrics.scale,
+            self.editor.inspector(),
+        );
         // Content can shrink (another selection, fewer keys): keep the
-        // scroll inside the new range.
-        let max = (self.inspector_layout.height - body.h).max(0.0);
-        if scroll > max {
-            scroll = max;
+        // scroll inside the new range; the next paint applies it.
+        let max = (self.inspector_layout.height - layout.inspector.body.h).max(0.0);
+        if self.scroll_px(PanelId::Inspector) > max + 0.5 {
             self.set_scroll_px(PanelId::Inspector, max);
-            self.inspector_layout =
-                inspect::layout(self.editor.inspector(), body, scroll, layout.metrics);
         }
     }
 
@@ -1011,6 +1016,17 @@ impl PreviewApp {
             readout,
             sizes: crate::shell::clamp_sizes(w, h, self.editor.view().sizes),
             left: self.left_header(),
+            inspector: crate::inspector_view::InspectorState {
+                model: self.editor.inspector_shared(),
+                editing: self.editing.clone(),
+                field_error: self.field_error,
+                copied: self.copied_at.is_some_and(|at| at.elapsed() < COPIED_PULSE),
+                kind_icon: self
+                    .editor
+                    .selected_row()
+                    .and_then(|row| self.editor.outline().get(row))
+                    .map(|row| crate::icons::for_kind(row.kind)),
+            },
             toast: self
                 .toast
                 .as_ref()
@@ -1126,10 +1142,14 @@ impl PreviewApp {
         // layout is read back from its keyed areas and controls.
         let scale = self.scale(ctx);
         let model = self.shell_model(ctx, scale);
-        let surface = self
-            .shell_ui
-            .get_or_insert_with(|| Box::new(crate::gui::GuiSurface::new(crate::theme::ui_theme())));
+        let inspector_scroll = self.editor.view().scroll(PanelId::Inspector) as f32;
+        self.painted_editing.clone_from(&self.editing);
+        let surface = self.shell_ui.get_or_insert_with(|| {
+            Box::new(crate::gui::GuiSurface::new(crate::theme::ui_theme()).without_wheel())
+        });
         surface.resize(ctx.window_size, scale);
+        // The editor owns the inspector's scroll (the wheel, `scroll`, reveal).
+        surface.set_scroll(crate::inspector_view::BODY_KEY, inspector_scroll);
         let messages = surface.paint(&crate::shell::view(&model), ctx);
         if !messages.is_empty() {
             // A control changed the editor (a menu opened, a toggle flipped):
@@ -1138,7 +1158,10 @@ impl PreviewApp {
                 self.on_shell(message);
             }
             let model = self.shell_model(ctx, scale);
+            let inspector_scroll = self.editor.view().scroll(PanelId::Inspector) as f32;
+            self.painted_editing.clone_from(&self.editing);
             if let Some(surface) = self.shell_ui.as_mut() {
+                surface.set_scroll(crate::inspector_view::BODY_KEY, inspector_scroll);
                 let _ = surface.paint(&crate::shell::view(&model), ctx);
             }
             ctx.request_redraw();
@@ -1849,30 +1872,6 @@ impl PreviewApp {
                 None,
                 layout.layer_lock(layout.layer_row(i, layer_scroll)),
             ),
-            Hit::InspectStopwatch(item) => (
-                "Animate this property",
-                None,
-                self.inspector_item_rect(item),
-            ),
-            Hit::InspectSegment { item, segment } if self.is_ease_row(item) => (
-                motioner_core::Ease::ALL
-                    .get(segment)
-                    .map_or("", |(_, name)| name),
-                None,
-                self.inspector_item_rect(item),
-            ),
-            Hit::InspectSegment { item, segment }
-                if matches!(
-                    self.inspector_row_value(item),
-                    Some(inspect::RowValue::EffectAdd)
-                ) =>
-            {
-                (
-                    ["Drop shadow", "Blur", "Glow"][segment.min(2)],
-                    None,
-                    self.inspector_item_rect(item),
-                )
-            }
             Hit::TimelineStopwatch(row) => (
                 "Animate this property",
                 None,
@@ -1883,7 +1882,6 @@ impl PreviewApp {
                 Some("K"),
                 self.timeline_row_widget(row, 1),
             ),
-            Hit::InspectCopy => ("Copy the identity to the clipboard", None, Rect::default()),
             _ => return None,
         };
         Some(TooltipRequest {
@@ -1891,23 +1889,6 @@ impl PreviewApp {
             label: label.to_owned(),
             shortcut,
         })
-    }
-
-    fn is_ease_row(&self, item: usize) -> bool {
-        matches!(
-            self.inspector_row_value(item),
-            Some(inspect::RowValue::Ease { .. })
-        )
-    }
-
-    fn inspector_item_rect(&self, item: usize) -> Rect {
-        match self.inspector_layout.items.get(item) {
-            Some(inspect::Item::Row {
-                stopwatch, rect, ..
-            }) => stopwatch.unwrap_or(*rect),
-            Some(inspect::Item::Section { rect, .. } | inspect::Item::Header { rect, .. }) => *rect,
-            None => Rect::default(),
-        }
     }
 
     fn timeline_row_widget(&self, row: usize, which: usize) -> Rect {
@@ -2095,7 +2076,6 @@ impl PreviewApp {
         self.file_name.clear();
         self.file_name.push_str(file_name);
         let facts = self.frame_facts(&layout);
-        let copied = self.copied_at.is_some_and(|at| at.elapsed() < COPIED_PULSE);
         let tooltip = self.tooltip(&layout);
         let (mouse_x, mouse_y) = ctx.input.mouse_pos_f32();
         let override_rows = self.editor.override_rows();
@@ -2133,11 +2113,7 @@ impl PreviewApp {
                 blur_ms: self.blur.last_ms(),
             },
             layer_scroll: self.scroll_px(PanelId::Layers),
-            inspector_scroll: self.scroll_px(PanelId::Inspector),
-            inspector: editor.inspector(),
             inspector_layout: &self.inspector_layout,
-            editing: self.editing.as_ref(),
-            inspector_field_error: self.field_error,
             timeline: editor.timeline(),
             timeline_values: &self.timeline_values,
             chrome: &self.chrome,
@@ -2146,7 +2122,6 @@ impl PreviewApp {
             expanded: editor.expanded(),
             orphans: &facts.orphans,
             layer_states: &facts.layer_states,
-            copied,
             filter: editor.filter(),
             layer_flags: &facts.layer_flags,
             show_shy: editor.show_shy(),
@@ -2205,7 +2180,6 @@ impl PreviewApp {
                 crate::LeftTab::Assets => panels::assets::draw(&mut p, &view),
             }
             let outline_after = crate::alloc::allocations();
-            panels::inspector::draw(&mut p, &view);
             let timeline_before = crate::alloc::allocations();
             panels::timeline::draw(&mut p, &view);
             let timeline_after = crate::alloc::allocations();
@@ -2379,6 +2353,14 @@ impl FerrousApp for PreviewApp {
             ctx.request_redraw();
             return;
         };
+        if self.pointer.drag.is_some() || self.pointer.pressed.is_some() {
+            // A gesture in progress (scrubbing the playhead, dragging a
+            // number, a key or a splitter) follows every move, even when
+            // neither the hover target nor the chrome changes.
+            ferrous_core::frame_trace::record_input(Instant::now());
+            ctx.request_redraw();
+            return;
+        }
         let hover = self.hover_at(&layout, mx, my);
         if hover != self.pointer.hover || chrome_changed {
             // The highlight, cursor or the hovered canvas node changed.

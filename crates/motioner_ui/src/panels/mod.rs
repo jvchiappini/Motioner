@@ -10,14 +10,13 @@
 pub mod assets;
 pub mod canvas;
 pub mod code;
-pub mod inspector;
 pub mod layers;
 pub mod overrides;
 pub mod timeline;
 
 use motioner_core::{Document, FrameRate};
 
-use crate::inspect::{Editing, FieldTarget, Item, Layout as InspectLayout, Model as InspectModel};
+use crate::inspect::{Item, Layout as InspectLayout};
 use crate::layout::{Hit, Layout, Rect};
 use crate::outline::OutlineRow;
 use crate::paint::{HoverKey, PanelKind};
@@ -99,16 +98,8 @@ pub struct View<'a> {
     pub stats: Stats,
     /// Layer list scroll offset in pixels.
     pub layer_scroll: f32,
-    /// Inspector scroll offset in pixels.
-    pub inspector_scroll: f32,
-    /// Inspector model (a layer or the composition).
-    pub inspector: &'a InspectModel,
     /// Rows of the inspector laid out for this frame (already scrolled).
     pub inspector_layout: &'a InspectLayout,
-    /// Field currently being typed into, if any.
-    pub editing: Option<&'a Editing>,
-    /// A field whose last commit was rejected (drawn in the danger colour).
-    pub inspector_field_error: Option<FieldTarget>,
     /// Tooltip to show this frame.
     pub tooltip: Option<TooltipRequest>,
     /// Layer filter text, for the layers panel search box.
@@ -139,8 +130,6 @@ pub struct View<'a> {
     pub orphans: &'a [OrphanRow],
     /// Whether and lock state per outline row.
     pub layer_states: &'a [(bool, bool)],
-    /// Whether the identity was copied in the last moment.
-    pub copied: bool,
     /// Frame delta of a key-drag in progress.
     pub retime_delta: Option<i64>,
     /// The list the left panel shows.

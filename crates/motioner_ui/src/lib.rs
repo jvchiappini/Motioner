@@ -49,6 +49,7 @@ mod icons;
 mod image_reload;
 mod input;
 mod inspect;
+mod inspector_view;
 mod json;
 mod labels;
 mod layout;

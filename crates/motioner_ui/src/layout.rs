@@ -524,13 +524,6 @@ pub struct Panel {
     pub body: Rect,
 }
 
-impl Panel {
-    fn new(rect: Rect, m: Metrics) -> Self {
-        let (header, body) = rect.split_top(m.px(size::PANEL_HEADER));
-        Self { rect, header, body }
-    }
-}
-
 /// Timeline sub-rectangles.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TimelineLayout {
@@ -630,7 +623,16 @@ impl Layout {
                 ),
                 body: r.layers_body,
             },
-            inspector: Panel::new(r.inspector, m),
+            inspector: Panel {
+                rect: r.inspector,
+                header: Rect::new(
+                    r.inspector.x,
+                    r.inspector.y,
+                    r.inspector.w,
+                    (r.inspector_body.y - r.inspector.y).max(0.0),
+                ),
+                body: r.inspector_body,
+            },
             canvas: r.canvas,
             timeline,
             transport,

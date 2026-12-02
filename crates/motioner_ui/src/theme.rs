@@ -306,8 +306,6 @@ pub const CAP_HEIGHT_EM: f32 = 0.711;
 pub mod size {
     /// Base grid unit.
     pub const GRID: f32 = 4.0;
-    /// Panel header height.
-    pub const PANEL_HEADER: f32 = 32.0;
     /// Layer and track row height.
     pub const ROW: f32 = 28.0;
     /// Timeline ruler height.

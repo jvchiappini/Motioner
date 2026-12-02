@@ -77,6 +77,22 @@ impl TextEdit {
         self
     }
 
+    /// The text as a `GUIMaker` run with the real caret and selection, for a
+    /// host that draws its own field surface around it.
+    pub(crate) fn editing_text<Msg: Clone>(
+        &self,
+        role: guimaker::prelude::TypeRole,
+    ) -> Element<Msg> {
+        let editor = &self.model.editor;
+        let mut run = guimaker::prelude::text::<Msg>(editor.text())
+            .text_role(role)
+            .lines(1)
+            .caret(editor.caret());
+        if let Some((start, end)) = editor.selection() {
+            run = run.selection(start, end);
+        }
+        run
+    }
     /// The current text.
     #[must_use]
     pub fn text(&self) -> &str {

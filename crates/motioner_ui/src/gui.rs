@@ -37,6 +37,9 @@ pub(crate) struct GuiSurface<Msg: Clone> {
     scale: f32,
     pointer: ferrous_core::glam::Vec2,
     started: std::time::Instant,
+    /// Whether wheel events reach the view; a host that owns every scroll
+    /// (the editor) turns this off.
+    route_wheel: bool,
     /// The last frame's command ranges outside the overlays' layers.
     base: Vec<std::ops::Range<usize>>,
     /// The last frame's command ranges of the overlays' layers.
@@ -62,9 +65,31 @@ impl<Msg: Clone> GuiSurface<Msg> {
             scale: 1.0,
             pointer: ferrous_core::glam::Vec2::ZERO,
             started: std::time::Instant::now(),
+            route_wheel: true,
             base: Vec::new(),
             overlays: Vec::new(),
         }
+    }
+
+    /// Keeps wheel events from the view: the host scrolls its own areas and
+    /// sets the offsets ([`Self::set_scroll`]).
+    #[must_use]
+    pub(crate) fn without_wheel(mut self) -> Self {
+        self.route_wheel = false;
+        self
+    }
+
+    /// Sets the vertical scroll offset (logical pixels) of the scroll node
+    /// keyed `key`, for the next paint. A node not laid out yet is skipped.
+    pub(crate) fn set_scroll(&mut self, key: &str, offset: f32) {
+        let Some(id) = self.ui.tree().find_key(key) else {
+            return;
+        };
+        let path = self.ui.tree().nodes[id.index()].path_hash;
+        let _ = self
+            .ui
+            .store_mut()
+            .set_scroll(path, ferrous_core::glam::Vec2::new(0.0, offset));
     }
 
     /// The laid-out `GUIMaker` UI (read after [`Self::paint`]).
@@ -123,6 +148,7 @@ impl<Msg: Clone> GuiSurface<Msg> {
                     ElementState::Released => InputEvent::PointerUp { position, button },
                 }
             }
+            WindowEvent::MouseWheel { .. } if !self.route_wheel => return None,
             WindowEvent::MouseWheel { delta, .. } => {
                 let (delta, kind) = match delta {
                     MouseScrollDelta::LineDelta(x, y) => {
@@ -247,7 +273,9 @@ impl<Msg: Clone> GuiSurface<Msg> {
     }
 
     /// Whether `(x, y)` (physical pixels) is over one of the surface's own
-    /// controls, not over an empty slot a host paints into.
+    /// controls: a node whose click emits a message. An empty slot a host
+    /// paints into, or an interactive node without a message (the host
+    /// handles its gestures), is not.
     pub(crate) fn control_at(&mut self, x: f32, y: f32) -> bool {
         let point = self.logical(f64::from(x), f64::from(y));
         let generation = self.ui.hit_index().generation();
@@ -257,7 +285,7 @@ impl<Msg: Clone> GuiSurface<Msg> {
         self.ui
             .tree()
             .node(hit)
-            .is_some_and(|node| node.kind != guimaker::view::NodeKind::Canvas)
+            .is_some_and(|node| node.action.is_some())
     }
 }
 

@@ -804,9 +804,11 @@ impl ProjectHost for Host {
     }
 
     fn snapshot(&self, composition: &Path) -> Result<String, String> {
-        let project = self
-            .project_for(composition)
-            .ok_or_else(|| format!("cannot open {}", composition.display()))?;
+        // A loose `.motion` file has no `backups/` folder: like the heartbeat,
+        // there is nothing to write and nothing to report.
+        let Some(project) = self.project_for(composition) else {
+            return Ok(String::new());
+        };
         project
             .snapshot(std::time::SystemTime::now())
             .map(|info| info.name)
@@ -1147,6 +1149,21 @@ fn traces_setting_raw(composition: &Path) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The periodic backup of a loose file is a no-op, not an error: the
+    /// editor would otherwise report a failure every two minutes.
+    #[test]
+    fn a_loose_file_has_nothing_to_snapshot() {
+        let dir = std::env::temp_dir().join(format!("motioner_loose_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("hello.motion");
+        std::fs::write(&file, "comp(name=\"A\", duration=1.0)\n").unwrap();
+        let host = Host::new(dir.clone());
+        assert_eq!(ProjectHost::snapshot(&host, &file), Ok(String::new()));
+        assert!(!dir.join("backups").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The first `assets()` call is cheap and the video thumbnails arrive
     /// later through `poll_assets` (prompt 17 S5). Uses the shipped demo, and

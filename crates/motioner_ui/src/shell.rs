@@ -117,6 +117,8 @@ pub(crate) struct ShellModel {
     pub left: LeftHeader,
     /// The transient message over the bottom-right corner, if any.
     pub toast: Option<(String, ToastTone)>,
+    /// The inspector's model and state.
+    pub inspector: crate::inspector_view::InspectorState,
 }
 
 /// What a toast reports.
@@ -216,8 +218,9 @@ pub(crate) fn view(model: &ShellModel) -> Element<ShellMsg> {
         .child(slot("canvas").grow().min_width(Spacing::S0))
         .child(Element::divider().key("split_right"))
         .child(
-            slot("inspector")
+            crate::inspector_view::view(&model.inspector)
                 .width(SizeSpec::Resized(model.sizes.right))
+                .shrink(0.0)
                 .bg(ColorRole::Surface),
         );
     let body = Element::column()
@@ -358,6 +361,7 @@ fn layer_tools(left: &LeftHeader) -> Element<ShellMsg> {
     )
     .key("add_layer")
     .selected(left.add_menu_open);
+    // Always inside the overlay (one tree path, open or closed).
     let add = if left.add_menu_open {
         let items: Vec<MenuItem<ShellMsg>> = AddKind::ALL
             .into_iter()
@@ -371,7 +375,7 @@ fn layer_tools(left: &LeftHeader) -> Element<ShellMsg> {
                 Spacing::S1.px(),
             ))
     } else {
-        add
+        Element::overlay().child(add)
     };
     row.child(shy).child(add)
 }
@@ -564,10 +568,13 @@ fn menu_button(
     let button = button(label, ButtonVariant::Ghost, toggle)
         .key(key)
         .selected(open);
+    // Always inside the overlay, open or not: the button keeps one tree path,
+    // so its hover and press state never stay behind on a path it left.
+    let anchor = Element::overlay().child(button);
     if !open {
-        return button;
+        return anchor;
     }
-    Element::overlay().child(button).child(
+    anchor.child(
         menu(items, None)
             .key(if key == "file_menu" {
                 "file_menu_items"
@@ -733,6 +740,7 @@ pub(crate) struct ShellRects {
     pub layers_body: Rect,
     pub canvas: Rect,
     pub inspector: Rect,
+    pub inspector_body: Rect,
     pub timeline: Rect,
     pub split_left: Rect,
     pub split_right: Rect,
@@ -759,6 +767,7 @@ impl ShellRects {
             layers_body: rect("layers_body"),
             canvas: rect("canvas"),
             inspector: rect("inspector"),
+            inspector_body: rect(crate::inspector_view::BODY_KEY),
             timeline: rect("timeline"),
             split_left: rect("split_left"),
             split_right: rect("split_right"),
@@ -1108,6 +1117,28 @@ mod tests {
         );
         let got = crate::gui::click_at(&view, crate::theme::ui_theme(), (1600.0, 900.0), position);
         assert_eq!(got, vec![ShellMsg::DismissToast]);
+    }
+
+    #[test]
+    fn a_menu_button_keeps_its_tree_path_open_or_closed() {
+        // A button that moved to another path when its menu opened left its
+        // hover and press state on the old one: closing the menu brought the
+        // pressed look back and it stayed.
+        let path = |model: &ShellModel, key: &str| {
+            let ui =
+                crate::gui::headless(&view(model), crate::theme::ui_theme(), (1600.0, 900.0), 1.0);
+            let id = ui.tree().find_key(key).expect(key);
+            ui.tree().nodes[id.index()].path_hash
+        };
+        let closed = model();
+        for (key, open) in [("file_menu", OpenMenu::File), ("view_menu", OpenMenu::View)] {
+            let mut opened = model();
+            opened.open_menu = open;
+            assert_eq!(path(&closed, key), path(&opened, key), "{key}");
+        }
+        let mut adding = model();
+        adding.left.add_menu_open = true;
+        assert_eq!(path(&closed, "add_layer"), path(&adding, "add_layer"));
     }
 
     #[test]

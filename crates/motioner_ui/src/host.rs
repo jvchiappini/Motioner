@@ -327,7 +327,9 @@ pub trait ProjectHost {
     /// Refreshes the session heartbeat.
     fn heartbeat(&self, composition: &Path);
 
-    /// Writes one snapshot into `backups/` and returns its folder name.
+    /// Writes one snapshot into `backups/` and returns its folder name; a
+    /// loose file (no project) has nothing to back up and returns an empty
+    /// name.
     ///
     /// # Errors
     ///

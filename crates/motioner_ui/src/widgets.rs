@@ -102,27 +102,6 @@ pub fn icon_button(
     icons::draw(p, icon, icon_rect, ink, surface);
 }
 
-/// A panel header: title in small caps on the panel surface, an optional
-/// trailing count, and a hairline underneath.
-pub fn panel_header(p: &mut Painter<'_>, rect: Rect, title: &str, trailing: Option<&str>) {
-    let t = *p.theme;
-    p.fill(rect, t.panel);
-    let pad = p.m.px(size::PAD);
-    let style = caption(p, t.text_muted);
-    let inner = rect.inset_xy(pad, 0.0);
-    p.text_in(title, inner, Align::Left, &style);
-    if let Some(trailing) = trailing {
-        let style = p.style(type_scale::CAPTION, t.text_disabled);
-        p.text_in(trailing, inner, Align::Right, &style);
-    }
-    p.hline(
-        rect.x,
-        rect.right(),
-        rect.bottom() - p.m.hairline(),
-        t.hairline,
-    );
-}
-
 /// The style of section captions: small, medium weight, tracked capitals.
 #[must_use]
 pub fn caption(p: &Painter<'_>, color: [f32; 4]) -> TextStyle {

@@ -18,10 +18,7 @@
 use std::collections::HashMap;
 
 use ferrous_font::Font;
-use ferrous_gui::{
-    GuiBatch, GuiQuad, LineSpec, Rect as ClipRect, BORDER_BIT, GRADIENT_BIT, GRADIENT_V_BIT,
-    SHADOW_BIT,
-};
+use ferrous_gui::{GuiBatch, GuiQuad, LineSpec, Rect as ClipRect, BORDER_BIT, SHADOW_BIT};
 
 use crate::layout::{Hit, Rect};
 use crate::text::{self, Align, TextStyle};
@@ -926,22 +923,6 @@ impl<'a> Painter<'a> {
             [blur, 0.0],
             [rect.w, rect.h, 0.0, 0.0],
             SHADOW_BIT,
-        ));
-    }
-
-    /// A vertical gradient from `top` to `bottom` colour over `rect`, used to
-    /// fade content into a panel edge.
-    pub fn gradient_v(&mut self, rect: Rect, top: [f32; 4], bottom: [f32; 4]) {
-        if rect.is_empty() {
-            return;
-        }
-        self.batch.push_quad(quad(
-            rect,
-            top,
-            [0.0; 4],
-            [0.0; 2],
-            bottom,
-            GRADIENT_BIT | GRADIENT_V_BIT,
         ));
     }
 
