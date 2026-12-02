@@ -241,10 +241,12 @@ pub(crate) struct PreviewApp {
     /// Wake chosen for the current frame, so the several scheduling points in
     /// one frame do not advance the chain more than once.
     scheduled_wake: Option<Instant>,
-    /// The refresh period of the monitor the window is on, read once and
-    /// again after the window moves; `None` until read or when the platform
-    /// does not report it.
-    display_period: Option<Option<Duration>>,
+    /// The refresh period of the monitor the window is on (`None` when the
+    /// platform does not report it), valid while `display_period_read`.
+    display_period: Option<Duration>,
+    /// Whether `display_period` was read; cleared when the window moves to
+    /// a monitor that may refresh at another rate.
+    display_period_read: bool,
 }
 
 /// Identity of the inputs of [`PreviewApp::frame_facts`].
@@ -490,6 +492,7 @@ impl PreviewApp {
             last_playback_wake: None,
             scheduled_wake: None,
             display_period: None,
+            display_period_read: false,
         };
         app.start_font_bakes();
         app
@@ -689,8 +692,9 @@ impl PreviewApp {
             // the presentation clock, not a fixed 16 ms budget: 60 fps content
             // presents at 60 fps, and an occluded window still waits at least
             // one frame period instead of spinning.
-            if self.display_period.is_none() {
-                self.display_period = Some(display_period(ctx));
+            if !self.display_period_read {
+                self.display_period = display_period(ctx);
+                self.display_period_read = true;
             }
             ctx.redraw_at(self.playback_deadline(now));
         }
@@ -763,7 +767,7 @@ impl PreviewApp {
         // frames a second. Vsync paces the presents; the wake keeps an
         // occluded window from spinning.
         let mut period = playback_period(self.editor.transport().frame_rate());
-        if let Some(Some(display)) = self.display_period {
+        if let Some(display) = self.display_period {
             period = period.min(display);
         }
         // Continue the chain unless the loop is a full period late (a stall or
@@ -2348,7 +2352,7 @@ impl FerrousApp for PreviewApp {
                 | ferrous_engine::winit::event::WindowEvent::ScaleFactorChanged { .. }
         ) {
             // Another monitor may have another refresh rate.
-            self.display_period = None;
+            self.display_period_read = false;
         }
         let chrome_changed = self
             .shell_ui
