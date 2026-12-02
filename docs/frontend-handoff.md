@@ -61,9 +61,16 @@ before guessing.
   layers / canvas / inspector row, full-width timeline, status bar, dividers;
   the dragged panel sizes are `SizeSpec::Resized`). `Layout::from_shell` reads
   the shell's keyed areas and controls back; the panel bodies, the timeline's
-  inner strips and the hit enum are still Motioner's until step 3. The top bar
-  and the status bar are painted by GUIMaker; their clicks still go through
-  the editor's hit testing (the rects come from the shell).
+  inner strips and the hit enum are still Motioner's until step 3.
+- ~~Top bar, status bar and left panel header clicks through `Layout::hit`~~
+  — **done (T-GUI-0002 step 3a/3b)**: every control of the top bar, the
+  status bar and the left panel header (Layers / Assets tabs, filter, shy,
+  Add Layer, Import, list / grid, Remove unused) is a GUIMaker component that
+  emits a `shell::ShellMsg`; a press over one is consumed by
+  `GuiSurface::control_at` (committing the field being typed in) and the
+  message arrives on release (`PreviewApp::on_shell`). The File, View and Add
+  Layer menus are `components::menu` anchored under their buttons and drawn
+  after the Painter (`GuiSurface::draw_overlays`).
 - ~~`motioner_ui/src/start.rs` — `StartLayout::compute`~~ — **done
   (T-GUI-0002 step 1)**: the start screen and the New project dialog are a
   GUIMaker view (`start::view`) hosted by `gui::GuiSurface`; no position or
@@ -140,6 +147,27 @@ Captures: `out/ui/t-gui-0002-{start,newproject}-*.png`.
 - Measured on the start screen (253 nodes, release): pointer-move hit
   prediction 18 ns, hover + repaint 46 µs, click + repaint 85 µs, wheel +
   repaint 82 µs, idle repaint 34 µs.
+
+## Engine findings from step 3 (FerrousEngine `feat/motioner-frontend`)
+
+- **Fixed: `Fill` rows in a content-sized menu kept their own width**
+  (`4378e96`). `Fill` on a flow parent's cross axis was `100%`, which taffy
+  resolves as `auto` inside a `Hug` parent (an anchored menu), so the hover
+  backgrounds ended at ragged edges and the near-miss lint fired. It is now a
+  stretch. Goldens `menu` and `layer-stack` (submenu shortcut inset) updated.
+- **Fixed: a click on a menu row reached the node under it** (`5151e9d`).
+  The hit index ordered an anchored overlay by its place in the pre-order, so
+  a later sibling (the editor's panel slot beside the File button) won. The
+  anchored subtrees are now in front, nested ones above their parent.
+- **Open: a text field's placeholder does not shrink.** In a field narrower
+  than its placeholder the text overflows (lint `Overflow`). The layers
+  filter uses the short "Filter" until `TextFieldModel` ellipsizes it.
+- **Open: tooltips.** The shell's icon buttons show GUIMaker's tooltip (the
+  `icon_button` label); the old Motioner tooltips also showed the shortcut
+  (`G` for safe areas, `F` for zoom fit). The transport, timeline and
+  inspector tooltips are still Motioner's.
+- The GUI pass's SVG vertex buffer grew from 112 KiB to 224 KiB with the
+  header icons (memory report); everything else is unchanged.
 
 ## Theme and motion notes
 
