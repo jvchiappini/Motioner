@@ -241,6 +241,10 @@ pub(crate) struct PreviewApp {
     /// Wake chosen for the current frame, so the several scheduling points in
     /// one frame do not advance the chain more than once.
     scheduled_wake: Option<Instant>,
+    /// The refresh period of the monitor the window is on, read once and
+    /// again after the window moves; `None` until read or when the platform
+    /// does not report it.
+    display_period: Option<Option<Duration>>,
 }
 
 /// Identity of the inputs of [`PreviewApp::frame_facts`].
@@ -485,6 +489,7 @@ impl PreviewApp {
             file_name: String::new(),
             last_playback_wake: None,
             scheduled_wake: None,
+            display_period: None,
         };
         app.start_font_bakes();
         app
@@ -684,6 +689,9 @@ impl PreviewApp {
             // the presentation clock, not a fixed 16 ms budget: 60 fps content
             // presents at 60 fps, and an occluded window still waits at least
             // one frame period instead of spinning.
+            if self.display_period.is_none() {
+                self.display_period = Some(display_period(ctx));
+            }
             ctx.redraw_at(self.playback_deadline(now));
         }
         if self.start_playing || (self.audio_started && !self.audio_aligned) {
@@ -750,7 +758,14 @@ impl PreviewApp {
         if let Some(at) = self.scheduled_wake {
             return at;
         }
-        let period = playback_period(self.editor.transport().frame_rate());
+        // The chrome (playhead, readouts) presents at the monitor's rate when
+        // it is faster than the composition's: a 144 Hz display shows 144 UI
+        // frames a second. Vsync paces the presents; the wake keeps an
+        // occluded window from spinning.
+        let mut period = playback_period(self.editor.transport().frame_rate());
+        if let Some(Some(display)) = self.display_period {
+            period = period.min(display);
+        }
         // Continue the chain unless the loop is a full period late (a stall or
         // a resume), which would otherwise make it render a burst to catch up.
         let target = match self.last_playback_wake {
@@ -2327,6 +2342,14 @@ impl FerrousApp for PreviewApp {
             }
             return;
         }
+        if matches!(
+            event,
+            ferrous_engine::winit::event::WindowEvent::Moved(_)
+                | ferrous_engine::winit::event::WindowEvent::ScaleFactorChanged { .. }
+        ) {
+            // Another monitor may have another refresh rate.
+            self.display_period = None;
+        }
         let chrome_changed = self
             .shell_ui
             .as_mut()
@@ -2536,6 +2559,15 @@ fn modifiers(ctx: &AppContext<'_>) -> Modifiers {
             || ctx.input.is_key_down(KeyCode::ControlRight),
         alt: ctx.input.is_key_down(KeyCode::AltLeft) || ctx.input.is_key_down(KeyCode::AltRight),
     }
+}
+
+/// The refresh period of the window's monitor, when the platform reports one
+/// within a sane range (24 to 1000 Hz).
+fn display_period(ctx: &AppContext<'_>) -> Option<Duration> {
+    let millihertz = ctx.window.current_monitor()?.refresh_rate_millihertz()?;
+    (24_000..=1_000_000)
+        .contains(&millihertz)
+        .then(|| Duration::from_secs_f64(1000.0 / f64::from(millihertz)))
 }
 
 /// One frame period at `rate`, or the 60 fps budget for a degenerate rate.

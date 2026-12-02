@@ -196,10 +196,16 @@ impl<Msg: Clone> GuiSurface<Msg> {
             &mut self.base,
             &mut self.overlays,
         );
+        let mut ellipsis = false;
         for command in &self.frame.display_list.commands {
             if let guimaker::display_list::DrawCommand::Text { run, .. } = command {
                 ctx.request_glyphs(&run.text);
+                ellipsis |= run.ellipsis.is_some();
             }
+        }
+        if ellipsis {
+            // A truncated run draws an ellipsis its text does not contain.
+            ctx.request_glyphs("\u{2026}");
         }
         if self.ui.animating() {
             ctx.request_redraw();
@@ -402,17 +408,25 @@ pub(crate) fn click_at<Msg: Clone>(
     let mut frame = Frame::new();
     let mut text = FerrousTextSystem::new();
     ui.paint(view, &mut frame, &mut text);
-    ui.push_event(InputEvent::PointerMoved { position });
-    ui.push_event(InputEvent::PointerDown {
-        position,
-        button: PointerButton::Primary,
-    });
-    ui.push_event(InputEvent::PointerUp {
-        position,
-        button: PointerButton::Primary,
-    });
-    ui.paint(view, &mut frame, &mut text);
-    std::mem::take(&mut frame.messages)
+    // One frame per event, as a window delivers them: the move, the press
+    // and the release each paint before the next arrives.
+    let mut messages = Vec::new();
+    for event in [
+        InputEvent::PointerMoved { position },
+        InputEvent::PointerDown {
+            position,
+            button: PointerButton::Primary,
+        },
+        InputEvent::PointerUp {
+            position,
+            button: PointerButton::Primary,
+        },
+    ] {
+        ui.push_event(event);
+        ui.paint(view, &mut frame, &mut text);
+        messages.append(&mut frame.messages);
+    }
+    messages
 }
 
 #[cfg(test)]

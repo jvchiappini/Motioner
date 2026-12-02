@@ -458,20 +458,25 @@ fn labelled_tiles(
     labels: &[&str],
     active: Option<usize>,
 ) -> Element<ShellMsg> {
+    // A lone tile (a layer name, a cycled value) ellipsizes; a group keeps
+    // every label whole and wraps to a second line instead.
+    let shrink = labels.len() == 1;
     for (segment, label) in labels.iter().enumerate() {
         let selected = active == Some(segment);
+        let mut text = label_text::<ShellMsg>(
+            *label,
+            TypeRole::Caption,
+            StateSpec::tone(if selected { Tone::Default } else { Tone::Muted }),
+        )
+        .lines(1);
+        let mut body = Element::row();
+        if shrink {
+            text = text.ellipsis(Ellipsis::End).min_width(Spacing::S0);
+            body = body.min_width(Spacing::S0);
+        }
         area = area.child(tile_element(
             id(tag::SEGMENT, index, segment),
-            Element::row().min_width(Spacing::S0).child(
-                label_text::<ShellMsg>(
-                    *label,
-                    TypeRole::Caption,
-                    StateSpec::tone(if selected { Tone::Default } else { Tone::Muted }),
-                )
-                .lines(1)
-                .ellipsis(Ellipsis::End)
-                .min_width(Spacing::S0),
-            ),
+            body.child(text),
             selected,
         ));
     }
@@ -543,25 +548,30 @@ fn ease_grid(index: usize, current: Option<motioner_core::Ease>) -> Element<Shel
 
 /// The blend modes, four tiles per row.
 fn blend_grid(index: usize, current: motioner_core::BlendMode) -> Element<ShellMsg> {
+    // A narrow inspector ellipsizes the names; the tooltip has them whole.
     let mut grid = Element::grid(Columns::Fixed(4))
         .gap(Spacing::S1)
         .width(SizeSpec::Fill)
         .pad_y(Spacing::S1);
     for (segment, mode) in motioner_core::BlendMode::ALL.into_iter().enumerate() {
         let selected = current == mode;
-        grid = grid.child(tile_element(
-            id(tag::SEGMENT, index, segment),
-            Element::row().min_width(Spacing::S0).child(
-                label_text::<ShellMsg>(
-                    inspect::BLEND_LABELS[segment],
-                    TypeRole::Caption,
-                    StateSpec::tone(if selected { Tone::Default } else { Tone::Muted }),
-                )
-                .lines(1)
-                .ellipsis(Ellipsis::End),
-            ),
-            selected,
-        ));
+        grid = grid.child(
+            tile_element(
+                id(tag::SEGMENT, index, segment),
+                Element::row().min_width(Spacing::S0).child(
+                    label_text::<ShellMsg>(
+                        inspect::BLEND_LABELS[segment],
+                        TypeRole::Caption,
+                        StateSpec::tone(if selected { Tone::Default } else { Tone::Muted }),
+                    )
+                    .lines(1)
+                    .ellipsis(Ellipsis::End)
+                    .min_width(Spacing::S0),
+                ),
+                selected,
+            )
+            .tooltip(inspect::BLEND_LABELS[segment]),
+        );
     }
     grid
 }
@@ -1064,6 +1074,8 @@ mod tests {
                 for (logical, scale, right) in [
                     ((1280.0, 800.0), 1.0, 300.0),
                     ((1280.0, 800.0), 1.5, 300.0),
+                    // A 1280 x 800 window at 1.5: 853 x 533 logical pixels.
+                    ((1280.0 / 1.5, 800.0 / 1.5), 1.5, 300.0),
                     ((1920.0, 1080.0), 1.0, 300.0),
                     ((1600.0, 900.0), 1.0, 220.0),
                     ((1600.0, 900.0), 1.0, 420.0),
