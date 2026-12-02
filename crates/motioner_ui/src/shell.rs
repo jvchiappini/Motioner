@@ -16,8 +16,8 @@
 //! [`crate::Layout`]. That replaces the hand-computed `Layout::compute`.
 
 use guimaker::components::{
-    badge, button, caption, icon_box, icon_button, label_text, menu, status_bar, ButtonVariant,
-    MenuItem, StateSpec,
+    badge, button, caption, icon_box, icon_button, label_text, menu, status_bar, tabs,
+    ButtonVariant, MenuItem, StateSpec,
 };
 use guimaker::icons::Icon;
 use guimaker::prelude::{
@@ -26,7 +26,10 @@ use guimaker::prelude::{
 use guimaker::text::Ellipsis;
 use guimaker::Ui;
 
-use crate::layout::{MenuAction, PanelSizes, Rect, ViewAction};
+use crate::add::AddKind;
+use crate::assets::AssetView;
+use crate::layout::{LeftTab, MenuAction, PanelSizes, Rect, ViewAction};
+use crate::text_field::TextEdit;
 use crate::theme::size;
 
 /// What the shell's controls ask the editor to do.
@@ -52,6 +55,22 @@ pub(crate) enum ShellMsg {
     Restore,
     /// Dismiss the crash backup.
     Dismiss,
+    /// Show the left panel's layers or assets.
+    LeftTab(LeftTab),
+    /// Open or close the Add Layer menu.
+    ToggleAddMenu,
+    /// An Add Layer menu item.
+    Add(AddKind),
+    /// Show or hide the shy layers.
+    ShowShy,
+    /// Start editing the layer filter.
+    FocusFilter,
+    /// Import media into the project.
+    Import,
+    /// Show the assets as a list or a grid.
+    AssetView(AssetView),
+    /// Remove the assets no layer uses.
+    RemoveUnused,
 }
 
 /// The top bar height the shell's toolbar resolves to, in logical pixels.
@@ -89,6 +108,41 @@ pub(crate) struct ShellModel {
     pub readout: String,
     /// The panel sizes in logical pixels, already clamped.
     pub sizes: PanelSizes,
+    /// The left panel's header.
+    pub left: LeftHeader,
+}
+
+/// The left panel's header: the Layers / Assets tabs and the tab's tools.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LeftHeader {
+    /// The tab that is shown.
+    pub tab: LeftTab,
+    /// The Add Layer menu is open.
+    pub add_menu_open: bool,
+    /// Shy layers are shown.
+    pub show_shy: bool,
+    /// The layer filter: the live edit while focused, else the applied text.
+    pub filter: TextEdit,
+    /// The filter has the keyboard.
+    pub filter_focused: bool,
+    /// The layer count beside the filter, once a document is loaded.
+    pub count: Option<String>,
+    /// List or grid for the assets.
+    pub asset_view: AssetView,
+}
+
+impl Default for LeftHeader {
+    fn default() -> Self {
+        Self {
+            tab: LeftTab::Layers,
+            add_menu_open: false,
+            show_shy: false,
+            filter: TextEdit::new(""),
+            filter_focused: false,
+            count: None,
+            asset_view: AssetView::List,
+        }
+    }
 }
 
 /// Whether the program loaded cleanly.
@@ -141,11 +195,7 @@ pub(crate) fn view(model: &ShellModel) -> Element<ShellMsg> {
         .align(Align::Stretch)
         .grow()
         .min_height(Spacing::S0)
-        .child(
-            slot("layers")
-                .width(SizeSpec::Resized(model.sizes.left))
-                .bg(ColorRole::Surface),
-        )
+        .child(left_panel(model))
         .child(Element::divider().key("split_left"))
         .child(slot("canvas").grow().min_width(Spacing::S0))
         .child(Element::divider().key("split_right"))
@@ -176,6 +226,140 @@ pub(crate) fn view(model: &ShellModel) -> Element<ShellMsg> {
         .child(top_bar(model))
         .child(body)
         .child(status(model))
+}
+
+/// The left panel: the `GUIMaker` header over the Motioner-painted list.
+fn left_panel(model: &ShellModel) -> Element<ShellMsg> {
+    Element::column()
+        .key("layers")
+        .align(Align::Stretch)
+        .width(SizeSpec::Resized(model.sizes.left))
+        .shrink(0.0)
+        .bg(ColorRole::Surface)
+        .child(left_header(&model.left))
+        .child(Element::divider())
+        .child(slot("layers_body").grow().min_height(Spacing::S0))
+}
+
+/// The tabs, then the shown tab's tools on a row of their own, so both fit
+/// the panel's minimum width without truncating a label.
+fn left_header(left: &LeftHeader) -> Element<ShellMsg> {
+    let selected = LeftTab::ALL
+        .iter()
+        .position(|tab| *tab == left.tab)
+        .unwrap_or(0);
+    let mut tab_row = Element::row()
+        .key("left_tab_row")
+        .align(Align::Center)
+        .gap(Spacing::S2)
+        .child(
+            tabs(
+                LeftTab::ALL.map(|tab| (tab.label(), ShellMsg::LeftTab(tab))),
+                selected,
+            )
+            .key("left_tabs"),
+        );
+    if let (LeftTab::Layers, Some(count)) = (left.tab, &left.count) {
+        tab_row = tab_row.child(
+            caption::<ShellMsg>(count.as_str())
+                .key("layer_count")
+                .lines(1),
+        );
+    }
+    let tools = match left.tab {
+        LeftTab::Layers => layer_tools(left),
+        LeftTab::Assets => asset_tools(left),
+    };
+    Element::column()
+        .key("left_header")
+        .align(Align::Stretch)
+        .gap(Spacing::S2)
+        .pad_x(Spacing::S2)
+        .pad_y(Spacing::S2)
+        .child(tab_row)
+        .child(tools)
+}
+
+/// The filter, the shy switch and Add Layer.
+fn layer_tools(left: &LeftHeader) -> Element<ShellMsg> {
+    let row = Element::row()
+        .key("layer_tools")
+        .align(Align::Center)
+        .gap(Spacing::S2)
+        .child(
+            left.filter
+                .view(left.filter_focused, ShellMsg::FocusFilter)
+                .key("layer_filter")
+                .width(SizeSpec::Fill)
+                .min_width(Spacing::S0),
+        );
+    let shy = icon_button(
+        Icon::Filter,
+        "Show shy layers",
+        ButtonVariant::Ghost,
+        ControlSize::Sm,
+        ShellMsg::ShowShy,
+    )
+    .key("show_shy")
+    .selected(left.show_shy);
+    let add = icon_button(
+        Icon::Plus,
+        "Add layer",
+        ButtonVariant::Ghost,
+        ControlSize::Sm,
+        ShellMsg::ToggleAddMenu,
+    )
+    .key("add_layer")
+    .selected(left.add_menu_open);
+    let add = if left.add_menu_open {
+        let items: Vec<MenuItem<ShellMsg>> = AddKind::ALL
+            .into_iter()
+            .map(|kind| MenuItem::item(kind.label(), ShellMsg::Add(kind)))
+            .collect();
+        Element::overlay()
+            .child(add)
+            .child(menu(&items, None).key("add_menu_items").overlay_on(
+                0,
+                guimaker::overlay::Side::Bottom,
+                Spacing::S1.px(),
+            ))
+    } else {
+        add
+    };
+    row.child(shy).child(add)
+}
+
+/// Import, the list / grid switch and Remove unused.
+fn asset_tools(left: &LeftHeader) -> Element<ShellMsg> {
+    let view = |icon: Icon, label: &'static str, which: AssetView, key: &'static str| {
+        icon_button(
+            icon,
+            label,
+            ButtonVariant::Ghost,
+            ControlSize::Sm,
+            ShellMsg::AssetView(which),
+        )
+        .key(key)
+        .selected(left.asset_view == which)
+    };
+    Element::row()
+        .key("asset_tools")
+        .align(Align::Center)
+        .gap(Spacing::S1)
+        .child(button("Import", ButtonVariant::Secondary, ShellMsg::Import).key("asset_import"))
+        .child(Element::spacer())
+        .child(view(Icon::List, "List view", AssetView::List, "asset_list"))
+        .child(view(Icon::Grid, "Grid view", AssetView::Grid, "asset_grid"))
+        .child(
+            icon_button(
+                Icon::Clean,
+                "Remove assets no layer uses",
+                ButtonVariant::Ghost,
+                ControlSize::Sm,
+                ShellMsg::RemoveUnused,
+            )
+            .key("asset_unused"),
+        )
 }
 
 /// A Motioner-painted area: an empty canvas node the layout reserves.
@@ -463,6 +647,7 @@ pub(crate) struct ShellRects {
     pub top_bar: Rect,
     pub status_bar: Rect,
     pub layers: Rect,
+    pub layers_body: Rect,
     pub canvas: Rect,
     pub inspector: Rect,
     pub timeline: Rect,
@@ -488,6 +673,7 @@ impl ShellRects {
             top_bar: rect("top_bar"),
             status_bar: rect("status_bar"),
             layers: rect("layers"),
+            layers_body: rect("layers_body"),
             canvas: rect("canvas"),
             inspector: rect("inspector"),
             timeline: rect("timeline"),
@@ -531,6 +717,11 @@ mod tests {
             status: StatusLine::Clean,
             readout: "Eval 0.42 ms   \u{00b7}   UI 60 fps   \u{00b7}   Dropped 0".to_owned(),
             sizes: PanelSizes::default(),
+            left: LeftHeader {
+                filter: TextEdit::new("").with_placeholder("Filter"),
+                count: Some("12".to_owned()),
+                ..LeftHeader::default()
+            },
             ..ShellModel::default()
         }
     }
@@ -552,7 +743,28 @@ mod tests {
         let mut error = model();
         error.file_state = FileState::Error;
         error.status = StatusLine::Error("line 3: unknown property `opacty`".to_owned());
-        for variant in [model(), recovery, error] {
+        // The left header: the assets tab; the open Add Layer menu over a
+        // focused filter with text; both at the panel's minimum width.
+        let mut assets = model();
+        assets.left.tab = LeftTab::Assets;
+        let mut adding = model();
+        adding.left.add_menu_open = true;
+        adding.left.show_shy = true;
+        adding.left.filter = TextEdit::new("dot").with_placeholder("Filter");
+        adding.left.filter_focused = true;
+        let mut narrow_layers = adding.clone();
+        narrow_layers.sizes.left = 180.0;
+        let mut narrow_assets = assets.clone();
+        narrow_assets.sizes.left = 180.0;
+        for variant in [
+            model(),
+            recovery,
+            error,
+            assets,
+            adding,
+            narrow_layers,
+            narrow_assets,
+        ] {
             for (w, h) in WINDOWS {
                 for scale in SCALES {
                     if w / scale < 800.0 || h / scale < 540.0 {
@@ -633,9 +845,99 @@ mod tests {
             ("overrides", ShellMsg::Overrides),
             ("recover_restore", ShellMsg::Restore),
             ("recover_dismiss", ShellMsg::Dismiss),
+            ("show_shy", ShellMsg::ShowShy),
+            ("add_layer", ShellMsg::ToggleAddMenu),
+            ("layer_filter", ShellMsg::FocusFilter),
         ] {
             let got = crate::gui::click_key(&view, crate::theme::ui_theme(), (1600.0, 900.0), key);
             assert_eq!(got, vec![message], "{key}");
+        }
+        model.left.tab = LeftTab::Assets;
+        let view = super::view(&model);
+        for (key, message) in [
+            ("asset_import", ShellMsg::Import),
+            ("asset_list", ShellMsg::AssetView(AssetView::List)),
+            ("asset_grid", ShellMsg::AssetView(AssetView::Grid)),
+            ("asset_unused", ShellMsg::RemoveUnused),
+        ] {
+            let got = crate::gui::click_key(&view, crate::theme::ui_theme(), (1600.0, 900.0), key);
+            assert_eq!(got, vec![message], "{key}");
+        }
+    }
+
+    #[test]
+    fn the_add_layer_menu_hangs_below_its_button_and_adds_each_kind() {
+        let mut model = model();
+        model.left.add_menu_open = true;
+        let view = view(&model);
+        let ui = crate::gui::headless(&view, crate::theme::ui_theme(), (1600.0, 900.0), 1.0);
+        let rect = |key: &str| ui.layout().rect(ui.tree().find_key(key).expect(key));
+        let (button, items) = (rect("add_layer"), rect("add_menu_items"));
+        assert!(items.y >= button.bottom(), "{items:?} below {button:?}");
+        let rows =
+            &ui.tree().nodes[ui.tree().find_key("add_menu_items").expect("menu").index()].children;
+        assert_eq!(rows.len(), AddKind::ALL.len());
+        for (row, kind) in rows.iter().zip(AddKind::ALL) {
+            let r = ui.layout().rect(*row);
+            let position = ferrous_core::glam::Vec2::new(r.x + r.width / 2.0, r.y + r.height / 2.0);
+            let got =
+                crate::gui::click_at(&view, crate::theme::ui_theme(), (1600.0, 900.0), position);
+            assert_eq!(got, vec![ShellMsg::Add(kind)], "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn the_file_and_view_items_dispatch_on_click() {
+        for (open, key, expected) in [
+            (
+                OpenMenu::File,
+                "file_menu_items",
+                MenuAction::ALL.map(ShellMsg::File).to_vec(),
+            ),
+            (
+                OpenMenu::View,
+                "view_menu_items",
+                ViewAction::ALL.map(ShellMsg::View).to_vec(),
+            ),
+        ] {
+            let mut model = model();
+            model.open_menu = open;
+            let view = view(&model);
+            let ui = crate::gui::headless(&view, crate::theme::ui_theme(), (1600.0, 900.0), 1.0);
+            let rows: Vec<_> = ui.tree().nodes[ui.tree().find_key(key).expect(key).index()]
+                .children
+                .iter()
+                .filter(|row| ui.tree().nodes[row.index()].interactive)
+                .copied()
+                .collect();
+            assert_eq!(rows.len(), expected.len(), "{key}");
+            for (row, message) in rows.into_iter().zip(expected) {
+                let r = ui.layout().rect(row);
+                let position =
+                    ferrous_core::glam::Vec2::new(r.x + r.width / 2.0, r.y + r.height / 2.0);
+                let got = crate::gui::click_at(
+                    &view,
+                    crate::theme::ui_theme(),
+                    (1600.0, 900.0),
+                    position,
+                );
+                assert_eq!(got, vec![message], "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_left_tabs_switch_the_panel() {
+        let view = view(&model());
+        let ui = crate::gui::headless(&view, crate::theme::ui_theme(), (1600.0, 900.0), 1.0);
+        let tabs =
+            &ui.tree().nodes[ui.tree().find_key("left_tabs").expect("tabs").index()].children;
+        for (tab, which) in tabs.iter().zip(LeftTab::ALL) {
+            let r = ui.layout().rect(*tab);
+            let position = ferrous_core::glam::Vec2::new(r.x + r.width / 2.0, r.y + r.height / 2.0);
+            let got =
+                crate::gui::click_at(&view, crate::theme::ui_theme(), (1600.0, 900.0), position);
+            assert_eq!(got, vec![ShellMsg::LeftTab(which)], "{which:?}");
         }
     }
 

@@ -46,7 +46,6 @@ impl PreviewApp {
         double: bool,
     ) {
         match hit {
-            Hit::LeftTab(tab) => self.left_tab = tab,
             Hit::AssetRow(index) | Hit::AssetCell(index) => {
                 self.assets.selected = Some(index);
                 if let Some(asset) = self.assets.entries.get(index) {
@@ -67,15 +66,6 @@ impl PreviewApp {
                         });
                     }
                 }
-            }
-            Hit::AssetAdd => {
-                self.run(&Command::ImportAsset {
-                    path: String::new(),
-                });
-            }
-            Hit::AssetView(view) => self.assets.view = Some(view),
-            Hit::AssetRemoveUnused => {
-                self.run(&Command::RemoveUnusedAssets);
             }
             Hit::ClipBody(outline) | Hit::ClipTrimStart(outline) | Hit::ClipTrimEnd(outline) => {
                 let kind = match hit {
@@ -149,11 +139,6 @@ impl PreviewApp {
                     let on = !self.editor.is_shy(node.node);
                     self.run(&Command::Shy { id, on });
                 }
-            }
-            Hit::LayerFilter => self.begin_edit(FieldTarget::Filter),
-            Hit::ShowShy => {
-                let on = !self.editor.show_shy();
-                self.run(&Command::ShowShy(on));
             }
             Hit::LayerChevron(row) => self.press_chevron(row, modifiers.alt),
             Hit::Canvas => {
@@ -292,8 +277,6 @@ impl PreviewApp {
             Hit::OrphanRow(_)
             | Hit::Inspector
             | Hit::Scrub
-            | Hit::AddMenu
-            | Hit::AddMenuItem(_)
             | Hit::OverridesRow(_)
             | Hit::OverridesConvert(_)
             | Hit::OverridesConvertAll

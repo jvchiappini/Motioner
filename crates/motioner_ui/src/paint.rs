@@ -117,8 +117,6 @@ pub enum PanelKind {
     /// Keyed on the transport frame, so a scrub rebuilds only this small range
     /// while the main [`PanelKind::Timeline`] panel keeps hitting.
     TimelineLive,
-    /// Add Layer menu dropdown.
-    AddMenu,
     /// Convert-on-open banner.
     OverridesBanner,
     /// Pending-overrides list.
@@ -215,7 +213,6 @@ fn hover_belongs(hit: Hit, kind: PanelKind) -> bool {
         | Hit::OrphanRow(_)
         | Hit::OrphanDelete(_)
         | Hit::OrphanRebind(_) => kind == PanelKind::Layers,
-        Hit::LeftTab(_) => matches!(kind, PanelKind::Layers | PanelKind::Assets),
         Hit::Transport(_)
         | Hit::LayerChevron(_)
         | Hit::TimelineRow(_)
@@ -232,11 +229,7 @@ fn hover_belongs(hit: Hit, kind: PanelKind) -> bool {
         | Hit::InspectCopy => kind == PanelKind::Inspector,
         Hit::Gizmo(crate::gizmo::Handle::Move) => false,
         Hit::Gizmo(_) => kind == PanelKind::CanvasOverlays,
-        Hit::AssetRow(_)
-        | Hit::AssetCell(_)
-        | Hit::AssetAdd
-        | Hit::AssetView(_)
-        | Hit::AssetRemoveUnused => kind == PanelKind::Assets,
+        Hit::AssetRow(_) | Hit::AssetCell(_) => kind == PanelKind::Assets,
         _ => false,
     }
 }

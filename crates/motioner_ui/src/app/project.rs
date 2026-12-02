@@ -695,34 +695,19 @@ impl PreviewApp {
             return false;
         }
         let (mx, my) = ctx.input.mouse_pos_f32();
-        // A press on one of the shell's controls (the bars, an open menu) is
-        // the shell's: its message arrives on release.
+        // A press on one of the shell's controls (the bars, the left panel's
+        // header, an open menu) is the shell's: its message arrives on
+        // release. Like any press outside a field, it commits the field
+        // being typed in first.
         if self
             .shell_ui
             .as_mut()
             .is_some_and(|surface| surface.control_at(mx, my))
         {
-            return true;
-        }
-        if layout.add_button().contains(mx, my) {
-            self.add_menu_open = !self.add_menu_open;
-            self.menu_open = false;
-            self.view_menu_open = false;
-            return true;
-        }
-        if self.add_menu_open {
-            if let Some(index) = layout.add_menu_hit(mx, my) {
-                self.add_menu_open = false;
-                if let Some(kind) = crate::AddKind::at(index) {
-                    let after = self
-                        .editor
-                        .selected()
-                        .map(|node| self.editor.node_identity(node));
-                    let command = kind.command(after);
-                    self.run(&command);
-                }
-                return true;
+            if self.editing.is_some() {
+                self.commit_edit();
             }
+            return true;
         }
         if self.overrides_open && self.overrides_clicked(layout, mx, my) {
             return true;

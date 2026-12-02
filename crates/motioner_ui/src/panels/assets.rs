@@ -2,53 +2,15 @@
 //! list or grid of project assets.
 
 use crate::assets::{AssetKindUi, AssetSummary, AssetView};
-use crate::layout::{Hit, LeftTab, Rect};
+use crate::layout::{Hit, Rect};
 use crate::paint::{Painter, PanelKind, PanelRevision};
 use crate::panels::View;
 use crate::text::Align;
 use crate::theme::{size, type_scale};
 
-/// Draws the two tabs and the trailing count in the left panel header.
-pub fn tabs(p: &mut Painter<'_>, v: &View<'_>, count: Option<&str>) {
-    let t = *p.theme;
-    let header = v.layout.layers.header;
-    p.fill(header, t.panel);
-    let style = p.style(type_scale::CAPTION, t.text_body).medium();
-    for tab in LeftTab::ALL {
-        let rect = v.layout.left_tab(tab);
-        let state = v.interaction(Hit::LeftTab(tab));
-        let active = v.left_tab == tab;
-        let fill = if active {
-            t.raised
-        } else if state.hovered {
-            t.row_hover
-        } else {
-            t.panel
-        };
-        p.fill_rounded(rect, fill, p.m.px(size::RADIUS_SM));
-        if active {
-            p.stroke_rounded(rect, t.accent, p.m.px(size::RADIUS_SM), p.m.px(1.0));
-        }
-        let ink = if active { t.text } else { t.text_muted };
-        let style = style.color(ink);
-        p.text_in(tab.label(), rect, Align::Center, &style);
-    }
-    if let Some(count) = count {
-        let muted = p.style(type_scale::CAPTION, t.text_disabled);
-        p.text_in(
-            count,
-            Rect::new(header.x, header.y, header.w - p.m.px(size::PAD), header.h),
-            Align::Right,
-            &muted,
-        );
-    }
-    p.hline(header.x, header.right(), header.bottom(), t.hairline);
-}
-
 /// Everything the assets panel reads, except the theme and DPI (in the key).
 fn revision(v: &View<'_>) -> u64 {
     let mut rev = PanelRevision::new()
-        .u64(v.left_tab as u64)
         .u64(v.assets.view() as u64)
         .u64(v.assets.selected.map_or(u64::MAX, |index| index as u64))
         .str(v.filter)
@@ -81,28 +43,18 @@ fn revision(v: &View<'_>) -> u64 {
 
 /// Draws the assets panel.
 pub fn draw(p: &mut Painter<'_>, v: &View<'_>) {
-    let key = p.panel_key(PanelKind::Assets, revision(v), v.layout.layers.rect);
+    let key = p.panel_key(PanelKind::Assets, revision(v), v.layout.layers.body);
     p.panel_hover(key, v.hover_key(PanelKind::Assets), |p| draw_body(p, v));
 }
 
 fn draw_body(p: &mut Painter<'_>, v: &View<'_>) {
     let t = *p.theme;
-    let panel = v.layout.layers;
-    p.fill(panel.rect, t.panel);
-    tabs(p, v, None);
-    toolbar(p, v);
-    p.vline(
-        panel.rect.right() - p.m.hairline(),
-        panel.rect.y,
-        panel.rect.bottom(),
-        t.hairline,
-    );
-
-    let body = panel.body;
+    let body = v.layout.layers.body;
+    p.fill(body, t.panel);
     if v.assets.entries.is_empty() {
         let style = p.style(type_scale::BODY, t.text_muted);
         p.text_in(
-            "Drop files here or press +",
+            "Drop files here or press Import",
             Rect::new(
                 body.x + p.m.px(12.0),
                 body.y + p.m.px(16.0),
@@ -120,58 +72,6 @@ fn draw_body(p: &mut Painter<'_>, v: &View<'_>) {
         AssetView::Grid => draw_grid(p, v, body),
     }
     p.pop_clip();
-}
-
-fn toolbar(p: &mut Painter<'_>, v: &View<'_>) {
-    let t = *p.theme;
-    let (add, list, grid, unused) = v.layout.asset_toolbar();
-    let button = |p: &mut Painter<'_>, rect: Rect, hovered: bool| {
-        p.fill_rounded(
-            rect,
-            if hovered { t.row_hover } else { t.raised },
-            p.m.px(size::RADIUS_SM),
-        );
-    };
-    let add_state = v.interaction(Hit::AssetAdd);
-    button(p, add, add_state.hovered);
-    let plus = p.style(type_scale::BODY, t.text_body).medium();
-    p.text_in("+", add, Align::Center, &plus);
-
-    // One segmented control for the two views: a shared trough with the
-    // active segment filled, so no caption has to fit in a 44 px button.
-    let trough = Rect::new(list.x, list.y, grid.right() - list.x, list.h);
-    p.fill_rounded(trough, t.raised, p.m.px(size::RADIUS_SM));
-    for (view, rect) in [(AssetView::List, list), (AssetView::Grid, grid)] {
-        let state = v.interaction(Hit::AssetView(view));
-        let active = v.assets.view() == view;
-        if active {
-            p.fill_rounded(rect, t.selection, p.m.px(size::RADIUS_SM));
-        } else if state.hovered {
-            p.fill_rounded(rect, t.row_hover, p.m.px(size::RADIUS_SM));
-        }
-        let ink = if active { t.text } else { t.text_muted };
-        let icon = match view {
-            AssetView::List => crate::icons::Icon::List,
-            AssetView::Grid => crate::icons::Icon::Grid,
-        };
-        crate::icons::draw(p, icon, rect.inset(p.m.px(4.0)), ink, t.raised);
-    }
-    p.stroke_rounded(trough, t.hairline, p.m.px(size::RADIUS_SM), p.m.hairline());
-
-    let unused_state = v.interaction(Hit::AssetRemoveUnused);
-    button(p, unused, unused_state.hovered);
-    let icon = crate::icons::Icon::Clean;
-    crate::icons::draw(
-        p,
-        icon,
-        unused.inset(p.m.px(4.0)),
-        if unused_state.hovered {
-            t.text
-        } else {
-            t.text_muted
-        },
-        t.raised,
-    );
 }
 
 fn draw_list(p: &mut Painter<'_>, v: &View<'_>, body: Rect) {

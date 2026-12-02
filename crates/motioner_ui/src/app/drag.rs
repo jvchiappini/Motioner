@@ -512,7 +512,6 @@ impl PreviewApp {
                 | Hit::LayerLock(_)
                 | Hit::LayerSolo(_)
                 | Hit::LayerShy(_)
-                | Hit::LayerFilter
                 | Hit::OrphanRow(_)
                 | Hit::OrphanDelete(_)
                 | Hit::OrphanRebind(_),

@@ -20,7 +20,6 @@
 //! +------------------------------------------------------------------+
 //! ```
 
-use crate::assets::AssetView;
 use crate::theme::{size, Metrics};
 
 /// An axis-aligned rectangle.
@@ -357,10 +356,6 @@ pub enum Hit {
     LayerSolo(usize),
     /// The shy toggle of a layer row.
     LayerShy(usize),
-    /// The layers-panel search/filter field.
-    LayerFilter,
-    /// The global "show shy layers" switch next to the filter.
-    ShowShy,
     /// A timeline track (index into the outline).
     Track(usize),
     /// The ruler or the empty track area: click or drag scrubs.
@@ -393,10 +388,6 @@ pub enum Hit {
     InspectCopy,
     /// A canvas gizmo handle.
     Gizmo(crate::gizmo::Handle),
-    /// The Add Layer button in the layers-panel header.
-    AddMenu,
-    /// One row of the Add Layer menu.
-    AddMenuItem(usize),
     /// One row of the pending-overrides list.
     OverridesRow(usize),
     /// The "Convert" action of one pending-overrides row.
@@ -421,18 +412,10 @@ pub enum Hit {
     ClipTrimEnd(usize),
     /// The stopwatch of a timeline property row.
     TimelineStopwatch(usize),
-    /// The left panel's Layers/Assets tab.
-    LeftTab(LeftTab),
     /// One row of the assets list.
     AssetRow(usize),
     /// One tile of the assets grid.
     AssetCell(usize),
-    /// The assets panel's import (+) button.
-    AssetAdd,
-    /// One segment of the assets panel's list/grid control.
-    AssetView(AssetView),
-    /// The assets panel's "remove unused" button.
-    AssetRemoveUnused,
     /// The previous-key button of a timeline property row.
     TimelinePrevKey(usize),
     /// The add/remove-key button of a timeline property row.
@@ -487,8 +470,6 @@ impl Hit {
             Self::LayerLock(index) => pack(5, index as u64),
             Self::LayerSolo(index) => pack(6, index as u64),
             Self::LayerShy(index) => pack(7, index as u64),
-            Self::LayerFilter => pack(8, 0),
-            Self::ShowShy => pack(9, 0),
             Self::Track(index) => pack(10, index as u64),
             Self::Scrub => pack(11, 0),
             Self::Splitter(splitter) => pack(12, splitter as u64),
@@ -502,8 +483,6 @@ impl Hit {
             }
             Self::InspectCopy => pack(19, 0),
             Self::Gizmo(handle) => pack(20, handle as u64),
-            Self::AddMenu => pack(26, 0),
-            Self::AddMenuItem(index) => pack(27, index as u64),
             Self::OverridesRow(index) => pack(29, index as u64),
             Self::OverridesConvert(index) => pack(30, index as u64),
             Self::OverridesConvertAll => pack(31, 0),
@@ -516,12 +495,8 @@ impl Hit {
             Self::ClipTrimStart(index) => pack(40, index as u64),
             Self::ClipTrimEnd(index) => pack(41, index as u64),
             Self::TimelineStopwatch(index) => pack(42, index as u64),
-            Self::LeftTab(tab) => pack(43, tab as u64),
             Self::AssetRow(index) => pack(44, index as u64),
             Self::AssetCell(index) => pack(45, index as u64),
-            Self::AssetAdd => pack(46, 0),
-            Self::AssetView(view) => pack(47, view as u64),
-            Self::AssetRemoveUnused => pack(48, 0),
             Self::TimelinePrevKey(index) => pack(49, index as u64),
             Self::TimelineKeyToggle(index) => pack(50, index as u64),
             Self::TimelineNextKey(index) => pack(51, index as u64),
@@ -645,7 +620,16 @@ impl Layout {
             window: r.window,
             top_bar: r.top_bar,
             status_bar: r.status_bar,
-            layers: Panel::new(r.layers, m),
+            layers: Panel {
+                rect: r.layers,
+                header: Rect::new(
+                    r.layers.x,
+                    r.layers.y,
+                    r.layers.w,
+                    (r.layers_body.y - r.layers.y).max(0.0),
+                ),
+                body: r.layers_body,
+            },
             inspector: Panel::new(r.inspector, m),
             canvas: r.canvas,
             timeline,
@@ -709,51 +693,6 @@ impl Layout {
         Rect::new(solo.x - solo.w, solo.y, solo.w, solo.h)
     }
 
-    /// Whether the left panel header is too narrow for the comfortable
-    /// sizes. The compact geometry keeps every control inside the minimum
-    /// panel width (180 logical pixels) without ellipsizing a label.
-    #[must_use]
-    fn compact_header(&self) -> bool {
-        self.layers.header.w < self.metrics.px(240.0)
-    }
-
-    /// One of the left panel's tabs.
-    #[must_use]
-    pub fn left_tab(&self, tab: LeftTab) -> Rect {
-        let header = self.layers.header;
-        let compact = self.compact_header();
-        let pad = self.metrics.px(if compact { 4.0 } else { size::PAD });
-        let gap = self.metrics.px(if compact { 2.0 } else { 4.0 });
-        let height = self.metrics.px(20.0);
-        let width = self.metrics.px(if compact { 44.0 } else { 52.0 });
-        let x = match tab {
-            LeftTab::Layers => header.x + pad,
-            LeftTab::Assets => header.x + pad + width + gap,
-        };
-        Rect::new(x, (header.center_y() - height * 0.5).round(), width, height)
-    }
-
-    /// The assets panel's toolbar: import, list, grid, remove unused.
-    ///
-    /// The list and grid segments form one segmented control. At the minimum
-    /// panel width the buttons shrink and the labels become icons, so the tab
-    /// strip and the toolbar never overlap and no text is truncated.
-    #[must_use]
-    pub fn asset_toolbar(&self) -> (Rect, Rect, Rect, Rect) {
-        let header = self.layers.header;
-        let compact = self.compact_header();
-        let pad = self.metrics.px(if compact { 4.0 } else { size::PAD });
-        let gap = self.metrics.px(if compact { 2.0 } else { 4.0 });
-        let side = self.metrics.px(if compact { 18.0 } else { 22.0 });
-        let height = self.metrics.px(20.0);
-        let y = (header.center_y() - height * 0.5).round();
-        let add = Rect::new(header.right() - pad - side, y, side, height);
-        let grid = Rect::new(add.x - gap - side, y, side, height);
-        let list = Rect::new(grid.x - side, y, side, height);
-        let unused = Rect::new(list.x - gap - side, y, side, height);
-        (add, list, grid, unused)
-    }
-
     /// One list row of the assets panel.
     #[must_use]
     pub fn asset_row(&self, index: usize, scroll: f32) -> Rect {
@@ -780,68 +719,6 @@ impl Layout {
     #[must_use]
     pub fn asset_grid_step(&self) -> f32 {
         self.metrics.px(68.0 + size::GRID)
-    }
-
-    /// The layers-panel filter field in the panel header.
-    #[must_use]
-    pub fn layer_filter(&self) -> Rect {
-        let header = self.layers.header;
-        let width = (header.w * 0.44).min(self.metrics.px(180.0));
-        let h = self.metrics.px(18.0);
-        Rect::new(
-            header.right() - self.metrics.px(size::PAD) - width,
-            (header.center_y() - h * 0.5).round(),
-            width,
-            h,
-        )
-    }
-
-    /// The "show shy layers" switch, left of the filter field.
-    #[must_use]
-    pub fn shy_toggle(&self) -> Rect {
-        let filter = self.layer_filter();
-        let side = filter.h;
-        Rect::new(
-            filter.x - self.metrics.px(size::GRID) - side,
-            filter.y,
-            side,
-            side,
-        )
-    }
-
-    /// The Add Layer button, left of the "show shy layers" switch.
-    #[must_use]
-    pub fn add_button(&self) -> Rect {
-        let shy = self.shy_toggle();
-        Rect::new(
-            shy.x - self.metrics.px(size::GRID) - shy.w,
-            shy.y,
-            shy.w,
-            shy.h,
-        )
-    }
-
-    /// The rows of the Add Layer menu, below its button.
-    #[must_use]
-    pub fn add_menu_items(&self) -> [Rect; crate::AddKind::ALL.len()] {
-        let button = self.add_button();
-        let width = self.metrics.px(148.0);
-        let height = self.metrics.px(26.0);
-        let mut items = [Rect::default(); crate::AddKind::ALL.len()];
-        for (index, item) in items.iter_mut().enumerate() {
-            #[allow(clippy::cast_precision_loss)] // menu row count is tiny
-            let y = button.bottom() + self.metrics.px(4.0) + index as f32 * height;
-            *item = Rect::new(button.x, y, width, height);
-        }
-        items
-    }
-
-    /// The Add Layer menu row under `(x, y)`, if any.
-    #[must_use]
-    pub fn add_menu_hit(&self, x: f32, y: f32) -> Option<usize> {
-        self.add_menu_items()
-            .iter()
-            .position(|rect| rect.contains(x, y))
     }
 
     /// The header rectangle of the orphans section, below `rows` rows.
@@ -1075,17 +952,6 @@ impl Layout {
         // controls answer their own pointer (`crate::shell::ShellMsg`).
         if self.top_bar.contains(x, y) || self.status_bar.contains(x, y) {
             return None;
-        }
-        if self.layer_filter().contains(x, y) {
-            return Some(Hit::LayerFilter);
-        }
-        for tab in LeftTab::ALL {
-            if self.left_tab(tab).contains(x, y) {
-                return Some(Hit::LeftTab(tab));
-            }
-        }
-        if self.shy_toggle().contains(x, y) {
-            return Some(Hit::ShowShy);
         }
         if self.layers.body.contains(x, y) {
             let index =
@@ -1510,41 +1376,6 @@ mod tests {
         );
         let tiny = resize_panels(start, Splitter::Left, (-1000.0, 0.0));
         assert!((tiny.left - 180.0).abs() < f32::EPSILON, "minimum width");
-    }
-
-    #[test]
-    fn the_asset_header_fits_its_minimum_width_without_overlap() {
-        let sizes = PanelSizes {
-            left: 180.0,
-            ..PanelSizes::default()
-        };
-        let layout = Layout::for_window(2000.0, 900.0, 1.0, sizes);
-        assert!(layout.layers.rect.w >= 180.0);
-        let header = layout.layers.header;
-        let layers = layout.left_tab(LeftTab::Layers);
-        let assets = layout.left_tab(LeftTab::Assets);
-        let (add, list, grid, clean) = layout.asset_toolbar();
-        for (name, rect) in [
-            ("tabs", layers),
-            ("assets tab", assets),
-            ("import", add),
-            ("list", list),
-            ("grid", grid),
-            ("clean", clean),
-        ] {
-            assert!(inside(header, rect), "{name} outside the header");
-            assert!(rect.w >= 18.0, "{name} is too narrow");
-        }
-        for pair in [
-            (layers, assets),
-            (assets, clean),
-            (clean, add),
-            (add, list),
-            (list, grid),
-        ] {
-            assert!(!pair.0.overlaps(pair.1), "asset header controls overlap");
-        }
-        assert!((list.right() - grid.x).abs() < f32::EPSILON);
     }
 
     #[test]

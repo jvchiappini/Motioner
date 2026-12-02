@@ -127,8 +127,6 @@ pub struct View<'a> {
     pub timeline: &'a crate::TimelineRows,
     /// Cached value text per timeline row, rewritten in place each frame.
     pub timeline_values: &'a [String],
-    /// Cached layer count for the layers panel header.
-    pub layer_count: &'a str,
     /// Cached timeline header/ruler strings.
     pub chrome: &'a crate::panels::timeline::ChromeText,
     /// Laid-out timeline rows for this frame.
@@ -149,10 +147,6 @@ pub struct View<'a> {
     pub left_tab: crate::LeftTab,
     /// Project assets.
     pub assets: &'a crate::AssetsModel,
-    /// Whether the Add Layer menu is open.
-    pub add_menu_open: bool,
-    /// The Add Layer menu row under the pointer.
-    pub add_menu_hover: Option<usize>,
     /// Pending overrides, one row each.
     pub override_rows: &'a [crate::OverrideRow],
     /// Whether the pending-overrides list is open.
@@ -231,23 +225,12 @@ impl View<'_> {
             Hit::OrphanRow(index) | Hit::OrphanDelete(index) | Hit::OrphanRebind(index) => self
                 .layout
                 .orphan_row(index, self.layer_rows.len(), self.layer_scroll),
-            Hit::LeftTab(tab) => self.layout.left_tab(tab),
             Hit::AssetRow(index) => self
                 .layout
                 .asset_row(self.asset_position(index), self.layer_scroll),
             Hit::AssetCell(index) => self
                 .layout
                 .asset_cell(self.asset_position(index), self.layer_scroll),
-            Hit::AssetAdd => self.layout.asset_toolbar().0,
-            Hit::AssetView(view) => {
-                let (_, list, grid, _) = self.layout.asset_toolbar();
-                if view == crate::assets::AssetView::List {
-                    list
-                } else {
-                    grid
-                }
-            }
-            Hit::AssetRemoveUnused => self.layout.asset_toolbar().3,
             Hit::Transport(button) => self
                 .layout
                 .transport

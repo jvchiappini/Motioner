@@ -371,9 +371,6 @@ impl PreviewApp {
     /// Maps a pointer to a visible layer row (the outline index, not the
     /// position in the filtered list).
     pub(super) fn hit_layers(&self, layout: &Layout, mx: f32, my: f32) -> Option<Hit> {
-        if layout.layer_filter().contains(mx, my) {
-            return Some(Hit::LayerFilter);
-        }
         if self.left_tab == crate::LeftTab::Assets {
             return self.hit_assets(layout, mx, my);
         }
@@ -403,21 +400,8 @@ impl PreviewApp {
         })
     }
 
-    /// Hit testing for the assets list and toolbar.
+    /// Hit testing for the assets list.
     fn hit_assets(&self, layout: &Layout, mx: f32, my: f32) -> Option<Hit> {
-        let (add, list, grid, unused) = layout.asset_toolbar();
-        if add.contains(mx, my) {
-            return Some(Hit::AssetAdd);
-        }
-        if list.contains(mx, my) {
-            return Some(Hit::AssetView(crate::AssetView::List));
-        }
-        if grid.contains(mx, my) {
-            return Some(Hit::AssetView(crate::AssetView::Grid));
-        }
-        if unused.contains(mx, my) {
-            return Some(Hit::AssetRemoveUnused);
-        }
         if !layout.layers.body.contains(mx, my) {
             return None;
         }
@@ -692,8 +676,6 @@ impl PreviewApp {
                     | Hit::LayerLock(_)
                     | Hit::LayerSolo(_)
                     | Hit::LayerShy(_)
-                    | Hit::LayerFilter
-                    | Hit::ShowShy
                     | Hit::Track(_)
                     | Hit::TimelineRow(_)
                     | Hit::TimelineDiamond { .. }

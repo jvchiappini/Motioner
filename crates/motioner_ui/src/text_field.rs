@@ -70,6 +70,13 @@ impl TextEdit {
         }
     }
 
+    /// Shows `placeholder` while the field is empty.
+    #[must_use]
+    pub fn with_placeholder(mut self, placeholder: &str) -> Self {
+        placeholder.clone_into(&mut self.model.placeholder);
+        self
+    }
+
     /// The current text.
     #[must_use]
     pub fn text(&self) -> &str {

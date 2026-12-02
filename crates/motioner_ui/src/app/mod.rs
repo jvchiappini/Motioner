@@ -94,8 +94,6 @@ pub(crate) struct PreviewApp {
     /// Reused value strings indexed by timeline row, so drawing a frame does
     /// not allocate one `String` per visible sub-row.
     timeline_values: Vec<String>,
-    /// Cached layers-panel count.
-    layer_count: String,
     /// Cached timeline header and ruler strings.
     chrome: crate::panels::timeline::ChromeText,
     inspector_layout: InspectLayout,
@@ -174,8 +172,6 @@ pub(crate) struct PreviewApp {
     menu_open: bool,
     /// Whether the Add Layer menu is open.
     add_menu_open: bool,
-    /// The Add Layer menu row under the pointer.
-    add_menu_hover: Option<usize>,
     /// Whether the View menu is open.
     view_menu_open: bool,
     /// Whether the pending-overrides list is open.
@@ -402,7 +398,6 @@ impl PreviewApp {
                 height: 0.0,
             },
             timeline_values: Vec::new(),
-            layer_count: String::new(),
             chrome: crate::panels::timeline::ChromeText::default(),
             inspector_layout: InspectLayout {
                 items: Vec::new(),
@@ -455,7 +450,6 @@ impl PreviewApp {
             chrome_allocations: std::cell::Cell::new(0),
             menu_open: false,
             add_menu_open: false,
-            add_menu_hover: None,
             view_menu_open: false,
             overrides_open: false,
             code_open: false,
@@ -1000,6 +994,33 @@ impl PreviewApp {
             status,
             readout,
             sizes: crate::shell::clamp_sizes(w, h, self.editor.view().sizes),
+            left: self.left_header(),
+        }
+    }
+
+    /// The left panel header's state.
+    fn left_header(&self) -> crate::shell::LeftHeader {
+        let editing = self
+            .editing
+            .as_ref()
+            .filter(|editing| matches!(editing.target, FieldTarget::Filter));
+        let filter = editing.map_or_else(
+            || TextEdit::new(self.editor.filter()),
+            |editing| editing.editor.clone(),
+        );
+        crate::shell::LeftHeader {
+            tab: self.left_tab,
+            add_menu_open: self.add_menu_open,
+            show_shy: self.editor.show_shy(),
+            filter: filter.with_placeholder("Filter"),
+            filter_focused: editing.is_some(),
+            count: self
+                .editor
+                .session()
+                .document()
+                .is_some()
+                .then(|| self.editor.outline().len().to_string()),
+            asset_view: self.assets.view(),
         }
     }
 
@@ -1043,6 +1064,37 @@ impl PreviewApp {
             }
             ShellMsg::Dismiss => {
                 self.run(&Command::DismissRecovery);
+            }
+            ShellMsg::LeftTab(tab) => {
+                self.left_tab = tab;
+                self.add_menu_open = false;
+            }
+            ShellMsg::ToggleAddMenu => {
+                self.add_menu_open = !self.add_menu_open;
+                self.menu_open = false;
+                self.view_menu_open = false;
+            }
+            ShellMsg::Add(kind) => {
+                self.add_menu_open = false;
+                let after = self
+                    .editor
+                    .selected()
+                    .map(|node| self.editor.node_identity(node));
+                self.run(&kind.command(after));
+            }
+            ShellMsg::ShowShy => {
+                let on = !self.editor.show_shy();
+                self.run(&Command::ShowShy(on));
+            }
+            ShellMsg::FocusFilter => self.begin_edit(FieldTarget::Filter),
+            ShellMsg::Import => {
+                self.run(&Command::ImportAsset {
+                    path: String::new(),
+                });
+            }
+            ShellMsg::AssetView(view) => self.assets.view = Some(view),
+            ShellMsg::RemoveUnused => {
+                self.run(&Command::RemoveUnusedAssets);
             }
         }
     }
@@ -1755,18 +1807,6 @@ impl PreviewApp {
                 };
                 (label, Some(key), anchor)
             }
-            Hit::AssetAdd => (
-                "Import media into the project",
-                None,
-                layout.asset_toolbar().0,
-            ),
-            Hit::AssetView(crate::AssetView::List) => ("List view", None, layout.asset_toolbar().1),
-            Hit::AssetView(crate::AssetView::Grid) => ("Grid view", None, layout.asset_toolbar().2),
-            Hit::AssetRemoveUnused => (
-                "Remove assets no layer uses",
-                None,
-                layout.asset_toolbar().3,
-            ),
             Hit::AssetRow(_) => (
                 "Used by the layers shown in the \u{00d7}N column",
                 None,
@@ -1998,11 +2038,6 @@ impl PreviewApp {
                 &mut self.timeline_values,
             );
         }
-        self.layer_count.clear();
-        {
-            use std::fmt::Write as _;
-            let _ = write!(&mut self.layer_count, "{}", self.editor.outline().len());
-        }
         if self.editor.session().document().is_some() {
             let transport = self.editor.transport();
             self.chrome.prepare(
@@ -2041,12 +2076,6 @@ impl PreviewApp {
         let copied = self.copied_at.is_some_and(|at| at.elapsed() < COPIED_PULSE);
         let tooltip = self.tooltip(&layout);
         let (mouse_x, mouse_y) = ctx.input.mouse_pos_f32();
-        let add_menu_hover = if self.add_menu_open {
-            layout.add_menu_hit(mouse_x, mouse_y)
-        } else {
-            None
-        };
-        self.add_menu_hover = add_menu_hover;
         let override_rows = self.editor.override_rows();
         let code_panel = self.editor.code_panel();
         let editor = &self.editor;
@@ -2089,7 +2118,6 @@ impl PreviewApp {
             inspector_field_error: self.field_error,
             timeline: editor.timeline(),
             timeline_values: &self.timeline_values,
-            layer_count: &self.layer_count,
             chrome: &self.chrome,
             timeline_layout: &self.timeline_layout,
             selected_keys: editor.selected_keys(),
@@ -2102,8 +2130,6 @@ impl PreviewApp {
             show_shy: editor.show_shy(),
             graph: editor.graph(),
             retime_delta: self.pointer.retime_delta(),
-            add_menu_open: self.add_menu_open,
-            add_menu_hover,
             override_rows: &override_rows,
             overrides_open: self.overrides_open,
             code_panel: &code_panel,
@@ -2168,10 +2194,6 @@ impl PreviewApp {
         }
         if self.file_drop_hover {
             draw_drop_hover(&mut p, &layout, mouse_x, mouse_y);
-        }
-        if self.add_menu_open {
-            p.layer();
-            panels::layers::draw_add_menu(&mut p, &view);
         }
         if view.bake_offer {
             p.layer();

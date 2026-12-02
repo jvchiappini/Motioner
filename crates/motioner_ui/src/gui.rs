@@ -316,15 +316,28 @@ pub(crate) fn click_key<Msg: Clone>(
     logical: (f32, f32),
     key: &str,
 ) -> Vec<Msg> {
+    let ui = headless(view, theme.clone(), logical, 1.0);
+    let id = ui.tree().find_key(key).expect("a node with that key");
+    let rect = ui.layout().rect(id);
+    let position =
+        ferrous_core::glam::Vec2::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+    click_at(view, theme, logical, position)
+}
+
+/// Lays `view` out headless at a logical size, clicks `position` (logical
+/// pixels), and returns the messages the click produced.
+#[cfg(test)]
+pub(crate) fn click_at<Msg: Clone>(
+    view: &Element<Msg>,
+    theme: guimaker::theme::Theme,
+    logical: (f32, f32),
+    position: ferrous_core::glam::Vec2,
+) -> Vec<Msg> {
     let mut ui = Ui::new(theme);
     ui.set_viewport(Size::new(logical.0, logical.1), 1.0);
     let mut frame = Frame::new();
     let mut text = FerrousTextSystem::new();
     ui.paint(view, &mut frame, &mut text);
-    let id = ui.tree().find_key(key).expect("a node with that key");
-    let rect = ui.layout().rect(id);
-    let position =
-        ferrous_core::glam::Vec2::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
     ui.push_event(InputEvent::PointerMoved { position });
     ui.push_event(InputEvent::PointerDown {
         position,

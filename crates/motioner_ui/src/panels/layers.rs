@@ -1,4 +1,4 @@
-//! Layers panel: the scene outline with kind icons, indentation guides,
+//! Layers panel body (the header is the `GUIMaker` shell's): the scene outline with kind icons, indentation guides,
 //! selection, visibility/lock toggles, expansion chevrons and the collapsible
 //! orphans section at the bottom.
 
@@ -12,7 +12,7 @@ use crate::theme::{over, size, type_scale};
 
 /// Draws the layers panel.
 pub fn draw(p: &mut Painter<'_>, v: &View<'_>) {
-    let key = p.panel_key(PanelKind::Layers, revision(v), v.layout.layers.rect);
+    let key = p.panel_key(PanelKind::Layers, revision(v), v.layout.layers.body);
     p.panel_hover(key, v.hover_key(PanelKind::Layers), |p| draw_body(p, v));
 }
 
@@ -24,23 +24,13 @@ fn revision(v: &View<'_>) -> u64 {
         .bool(v.has_error())
         .str(v.file_name)
         .str(v.filter)
-        .str(v.layer_count)
         .bool(v.show_shy)
-        .bool(v.add_menu_open)
         .f32(v.layer_scroll)
         .u64(v.selected.map_or(u64::MAX, |index| index as u64))
         .u64(v.pressed.map_or(u64::MAX, Hit::stable_code))
         .usize(v.layer_rows.len())
         .usize(v.orphans.len())
         .u64(v.left_tab as u64);
-    rev = match v.editing {
-        Some(editing) if matches!(editing.target, crate::inspect::FieldTarget::Filter) => rev
-            .bool(true)
-            .str(editing.editor.text())
-            .usize(editing.editor.caret())
-            .bool(editing.invalid),
-        _ => rev.bool(false),
-    };
     let body = v.layout.layers.body;
     let first = visible_start(v.layout, v.layer_scroll, body);
     let end = visible_end(v.layout, v.layer_scroll, body, v.layer_rows.len());
@@ -84,20 +74,8 @@ fn revision(v: &View<'_>) -> u64 {
 
 fn draw_body(p: &mut Painter<'_>, v: &View<'_>) {
     let t = *p.theme;
-    let panel = v.layout.layers;
-    p.fill(panel.rect, t.panel);
-    let count = (!v.outline.is_empty()).then_some(v.layer_count);
-    crate::panels::assets::tabs(p, v, count);
-    filter_field(p, v);
-    add_button(p, v);
-    p.vline(
-        panel.rect.right() - p.m.hairline(),
-        panel.rect.y,
-        panel.rect.bottom(),
-        t.hairline,
-    );
-
-    let body = panel.body;
+    let body = v.layout.layers.body;
+    p.fill(body, t.panel);
     if v.outline.is_empty() {
         empty_state(p, body, v);
         return;
@@ -206,127 +184,6 @@ fn row_key(p: &Painter<'_>, v: &View<'_>, index: usize, row: &OutlineRow, rect: 
         .bool(shy)
         .finish();
     p.panel_key(PanelKind::Row, revision, rect)
-}
-
-/// The filter box in the layers header; typing goes to `FieldTarget::Filter`.
-fn filter_field(p: &mut Painter<'_>, v: &View<'_>) {
-    let t = *p.theme;
-    let shy = v.layout.shy_toggle();
-    p.fill_rounded(
-        shy,
-        if v.show_shy { t.control } else { t.raised },
-        p.m.px(size::RADIUS_SM),
-    );
-    icons::draw(
-        p,
-        Icon::Filter,
-        shy.inset(p.m.px(3.0)),
-        if v.show_shy {
-            t.warning
-        } else {
-            t.text_disabled
-        },
-        t.raised,
-    );
-    let rect = v.layout.layer_filter();
-    let editing = v
-        .editing
-        .is_some_and(|editing| matches!(editing.target, crate::inspect::FieldTarget::Filter));
-    p.fill_rounded(
-        rect,
-        if editing { t.control } else { t.raised },
-        p.m.px(size::RADIUS_SM),
-    );
-    let style = p.style(
-        type_scale::CAPTION,
-        if editing {
-            t.text
-        } else if v.filter.is_empty() {
-            t.text_disabled
-        } else {
-            t.text_body
-        },
-    );
-    let text: &str = if editing {
-        v.editing.map_or("", |editing| editing.editor.text())
-    } else if v.filter.is_empty() {
-        "Filter layers"
-    } else {
-        v.filter
-    };
-    p.text_in(
-        text,
-        rect.inset_xy(p.m.px(size::GRID * 1.5), 0.0),
-        Align::Left,
-        &style,
-    );
-}
-
-/// The Add Layer button in the panel header.
-fn add_button(p: &mut Painter<'_>, v: &View<'_>) {
-    let t = *p.theme;
-    let rect = v.layout.add_button();
-    p.fill_rounded(
-        rect,
-        if v.add_menu_open { t.control } else { t.raised },
-        p.m.px(size::RADIUS_SM),
-    );
-    let style = p.style(type_scale::BODY, t.text_body).medium();
-    p.text_in("+", rect, Align::Center, &style);
-}
-
-/// The Add Layer dropdown, drawn above the editor.
-pub fn draw_add_menu(p: &mut Painter<'_>, v: &View<'_>) {
-    let items = v.layout.add_menu_items();
-    let first = items[0];
-    let last = items[items.len() - 1];
-    let panel = Rect::new(
-        first.x,
-        first.y - p.m.px(4.0),
-        first.w,
-        last.bottom() - first.y + p.m.px(8.0),
-    );
-    let revision = PanelRevision::new()
-        .u64(v.add_menu_hover.map_or(u64::MAX, |index| index as u64))
-        .bool(v.add_menu_open)
-        .finish();
-    let key = p.panel_key(PanelKind::AddMenu, revision, panel);
-    p.panel(key, |p| draw_add_menu_body(p, v));
-}
-
-fn draw_add_menu_body(p: &mut Painter<'_>, v: &View<'_>) {
-    let t = *p.theme;
-    let items = v.layout.add_menu_items();
-    let first = items[0];
-    let last = items[items.len() - 1];
-    let panel = Rect::new(
-        first.x,
-        first.y - p.m.px(4.0),
-        first.w,
-        last.bottom() - first.y + p.m.px(8.0),
-    );
-    p.shadow(
-        panel,
-        p.m.px(6.0),
-        p.m.px(16.0),
-        p.m.px(4.0),
-        [0.0, 0.0, 0.0, 0.6],
-    );
-    p.fill_rounded(panel, t.panel, p.m.px(6.0));
-    p.stroke_rounded(panel, t.hairline, p.m.px(6.0), p.m.px(1.0));
-    let body = p.style(type_scale::BODY, t.text);
-    for (index, rect) in items.into_iter().enumerate() {
-        if v.add_menu_hover == Some(index) {
-            p.fill_rounded(rect, t.row_hover, p.m.px(4.0));
-        }
-        let label = crate::AddKind::ALL[index].label();
-        p.text_in(
-            label,
-            Rect::new(rect.x + p.m.px(10.0), rect.y, rect.w - p.m.px(20.0), rect.h),
-            Align::Left,
-            &body,
-        );
-    }
 }
 
 /// One outline row: highlight, guides, chevron, kind icon, name, detail and
