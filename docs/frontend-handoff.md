@@ -166,6 +166,17 @@ Captures: `out/ui/t-gui-0002-{start,newproject}-*.png`.
   `icon_button` label); the old Motioner tooltips also showed the shortcut
   (`G` for safe areas, `F` for zoom fit). The transport, timeline and
   inspector tooltips are still Motioner's.
+- **Fixed: a long toast overflowed** (`ef70d30`). The toast's copy kept its
+  one-line width as its minimum, so a long title left the toast and squeezed
+  the dismiss button to 12 px. The title now wraps; goldens unchanged.
+- **Motioner finding: toasts were never shown.** Seven code paths (bake
+  summary, write-through failure, import, remove, place, remove unused,
+  restore, host errors) set `PreviewApp::toast`, but nothing drew it, even
+  before step 2. Step 3c shows them with `toast_stack` (bottom right, above
+  the status bar, 5 s or dismiss; failures in the danger tone).
+- `GuiSurface` draws two kinds of layer after the Painter: anchored overlays
+  and the later layers of a root `stack` (the shell's root is
+  `stack[shell, toast layer]`). An inner stack stays in the base.
 - The GUI pass's SVG vertex buffer grew from 112 KiB to 224 KiB with the
   header icons (memory report); everything else is unchanged.
 
