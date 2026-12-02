@@ -170,6 +170,7 @@ Order:
 
 ```
 P0 sRGB blending (serial, everything depends on it)
+  ─► P0b reviewer findings (a lane inside P1, engine clone)
   ─► P1 parallel: A springs+noise │ B finishing passes (engine) │ C audio effects
                   │ D hygiene (T-DSL-0005, T-RENDER-0004) │ E installer
   ─► P2 parallel: B2 effects in Motioner + adjustment layers │ F NLE clips
@@ -275,6 +276,55 @@ blend in sRGB. The user decided (2026-12-02):
    - Review and accept the golden changes one by one in the ledger.
 
 ---
+
+## Reviewer findings after P0 (2026-12-02) — fix first in P1, as lane P0b
+
+The reviewer pushed engine `019cef9` and pinned it in Motioner `4999c72`.
+P0 is correct and well tested. These findings block the P1 gate. Give them
+their own lane, **P0b** (engine clone only), next to the other P1 lanes.
+
+1. **No `unsafe` to dodge the borrow checker.** `renderer_core.rs` casts
+   `root.view()` and `root.texture()` to raw pointers
+   (`&*(root.view() as *const wgpu::TextureView)`) to keep `self` borrowed
+   mutably. Restructure without `unsafe`. Options:
+   - take the `PresentTarget` out of `self` for the pass and put it back;
+   - or split the borrow (pass the root and the pass state as separate
+     arguments).
+
+   Add a comment-free, safe version with the same tests passing.
+2. **Linear must cost what it cost before.** The Rgba16Float root and the
+   full-screen present pass run whenever the adapter supports them, even
+   in `BlendSpace2d::Linear`, where the old direct-to-swapchain path is
+   byte-identical. That adds 16 MB at 1080p (about 66 MB at 4K) and one
+   full-screen pass to every editor frame and every engine app that never
+   asked for sRGB.
+
+   Requirements:
+   - `Linear` draws straight to the target as before: no root, no present,
+     no extra memory.
+   - The root is created lazily on the first `Srgb` frame and released
+     after a few `Linear` frames, or on resize. Document the rule.
+   - Add a test that a `Linear` frame allocates no root.
+3. **Evaluate the cheaper sRGB path and measure it.** For `Srgb` blending,
+   draw into the swapchain through a **non-sRGB view** of the sRGB surface
+   (`view_formats`, e.g. `Bgra8Unorm` over `Bgra8UnormSrgb`). The shaders
+   then output sRGB-encoded values, and the fixed-function blender blends
+   in gamma space: no root texture and no present pass. Offscreen layers
+   can stay Rgba16Float if banding demands it, holding sRGB-encoded values.
+   - Implement it when the surface supports the view format, and keep the
+     root only as the fallback.
+   - Prove byte equality with the root path, or within ±1, using the
+     `pure2d_blend_space` tests.
+4. **Measure in the editor, not only in export.** Against the prompt 18
+   budgets, with `scripts/perf_bench.py` and the frame traces, report
+   before and after P0b:
+   - editor startup to first frame;
+   - idle presents;
+   - frame time while playing `examples/hello.motion`;
+   - GPU memory at 1080p and 4K.
+
+   **Warn the user before running the startup and idle measurements.**
+   Put the numbers in the P1 report.
 
 ## Phase P1 — five parallel lanes
 
