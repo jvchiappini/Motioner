@@ -255,7 +255,10 @@ fn row_element(index: usize, row: &Row, state: &InspectorState) -> Element<Shell
     // A share of the row, not a fixed column: a narrow inspector keeps room
     // for the value and ellipsizes the long labels instead.
     .width(SizeSpec::Fraction(0.36))
-    .min_width(Spacing::S0);
+    .min_width(Spacing::S0)
+    // Every label keeps its share, so the values start at one x; the value
+    // ellipsizes instead.
+    .shrink(0.0);
     let mut line = Element::row()
         .align(Align::Center)
         .gap(Spacing::S2)
