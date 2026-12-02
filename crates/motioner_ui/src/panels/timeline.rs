@@ -761,12 +761,12 @@ fn rows(p: &mut Painter<'_>, v: &View<'_>) {
         };
         let key = row_key(p, v, row_rect, row, assets);
         p.row(key, |p| match row.kind {
-            RowKind::Layer { outline } => track_row(p, v, row_rect.row, row, outline),
+            RowKind::Layer { outline } => track_row(p, v, row_rect, row, outline),
             RowKind::Transform { outline, .. } => {
-                property_row(p, v, row_rect.row, row, outline);
+                property_row(p, v, row_rect, row, outline);
             }
             RowKind::Content { outline, field } => {
-                content_row(p, v, row_rect.row, row, outline, field);
+                content_row(p, v, row_rect, row, outline, field);
             }
         });
     }
@@ -1027,11 +1027,18 @@ fn name_cell(
     p.text_in(name, row_rect.name, Align::Left, &style);
 }
 
-fn track_row(p: &mut Painter<'_>, v: &View<'_>, index: usize, row: &TimelineRow, outline: usize) {
+/// `row_rect` is this row's own geometry: the layout holds only the visible
+/// rows, so the data index (`row_rect.row`) cannot index it.
+fn track_row(
+    p: &mut Painter<'_>,
+    v: &View<'_>,
+    row_rect: &crate::timeline_model::RowRect,
+    row: &TimelineRow,
+    outline: usize,
+) {
     let t = *p.theme;
-    let Some(rect) = v.timeline_layout.rows.get(index).map(|r| r.rect) else {
-        return;
-    };
+    let index = row_rect.row;
+    let rect = row_rect.rect;
     let (visible, locked) = v
         .layer_states
         .get(outline)
@@ -1041,7 +1048,6 @@ fn track_row(p: &mut Painter<'_>, v: &View<'_>, index: usize, row: &TimelineRow,
     let Some(outline_row) = v.outline.get(outline) else {
         return;
     };
-    let row_rect = &v.timeline_layout.rows[index];
     name_cell(p, v, row_rect, row, &outline_row.name, !visible || locked);
 
     let tl = v.layout.timeline;
@@ -1213,13 +1219,12 @@ fn layer_identity<'a>(v: &'a View<'_>, outline: usize) -> Option<&'a str> {
 fn property_row(
     p: &mut Painter<'_>,
     v: &View<'_>,
-    index: usize,
+    row_rect: &crate::timeline_model::RowRect,
     row: &TimelineRow,
     outline: usize,
 ) {
-    let Some(row_rect) = v.timeline_layout.rows.get(index).cloned() else {
-        return;
-    };
+    let index = row_rect.row;
+    let row_rect = row_rect.clone();
     let rect = row_rect.rect;
     row_background(p, v, index, outline, rect);
     let (visible, locked) = v
@@ -1444,14 +1449,13 @@ fn draw_row_keys(
 fn content_row(
     p: &mut Painter<'_>,
     v: &View<'_>,
-    index: usize,
+    row_rect: &crate::timeline_model::RowRect,
     row: &TimelineRow,
     outline: usize,
     field: motioner_core::ContentField,
 ) {
-    let Some(row_rect) = v.timeline_layout.rows.get(index).cloned() else {
-        return;
-    };
+    let index = row_rect.row;
+    let row_rect = row_rect.clone();
     let rect = row_rect.rect;
     row_background(p, v, index, outline, rect);
     let (visible, locked) = v
