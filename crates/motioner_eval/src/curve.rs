@@ -1,6 +1,6 @@
 //! Easing functions and keyframe sampling.
 
-use motioner_core::{Animatable, Color, Ease, Frame, Vec2};
+use motioner_core::{Animatable, BlendSpace, Color, Ease, Frame, Vec2};
 
 /// Overshoot constant of the standard "back" easing (Penner).
 const BACK_OVERSHOOT: f64 = 1.701_58;
@@ -86,7 +86,7 @@ fn expo_in_out(t: f64) -> f64 {
 
 /// Solves a CSS cubic-bezier curve at `x` and returns `y`.
 ///
-/// The solver is deterministic: up to eight Newton–Raphson steps from
+/// The solver is deterministic: up to eight Newtonâ€“Raphson steps from
 /// `t = x`, then a fixed-count bisection fallback. There is no time- or
 /// platform-dependent branch. The result satisfies `|x(t) - x| < 1e-7` on the
 /// supported range.
@@ -228,12 +228,52 @@ pub fn sample_geometry_at(
     value.sample(time, ease)
 }
 
+/// Interpolates two colours in the space the composition blends in (D-0065).
+fn lerp_in_space(a: Color, b: Color, t: f64, space: BlendSpace) -> Color {
+    if space.is_srgb() {
+        Color::lerp_srgb(a, b, t)
+    } else {
+        Color::lerp(a, b, t)
+    }
+}
+
+/// Samples an animatable colour at a fractional frame time in `space`.
+#[must_use]
+pub fn sample_color_at(value: &Animatable<Color>, time: f64, space: BlendSpace) -> Color {
+    sample_with(value, time, |a, b, t| lerp_in_space(a, b, t, space))
+}
+
+/// Samples an optional animatable colour at a fractional frame time in `space`.
+///
+/// A `none` endpoint holds the previous colour as a step (D-0028), exactly
+/// like the linear sampler.
+#[must_use]
+pub fn sample_optional_color_at(
+    value: &Animatable<Option<Color>>,
+    time: f64,
+    space: BlendSpace,
+) -> Option<Color> {
+    sample_with(value, time, |a, b, t| match (a, b) {
+        (Some(a), Some(b)) => Some(lerp_in_space(a, b, t, space)),
+        _ => a,
+    })
+}
+
 /// Samples an animatable value at a fractional frame time.
 ///
 /// `time` is in composition frames and may be fractional. The result is
 /// continuous for every ease except `Hold`, which steps at the arriving key.
 #[must_use]
 pub fn sample_at<T: Interpolate>(value: &Animatable<T>, time: f64) -> T {
+    sample_with(value, time, T::interpolate)
+}
+
+/// The shared sampler: keys, hold rules and the ease of the arriving key.
+fn sample_with<T: Copy>(
+    value: &Animatable<T>,
+    time: f64,
+    interpolate: impl Fn(T, T, f64) -> T,
+) -> T {
     let keys = value.keys();
     let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
         return value.value();
@@ -255,7 +295,7 @@ pub fn sample_at<T: Interpolate>(value: &Animatable<T>, time: f64) -> T {
     #[allow(clippy::cast_precision_loss)] // bounded by 2^31
     let span = (b.frame - a.frame) as f64;
     let t = (time - frame_time(a.frame)) / span;
-    T::interpolate(a.value, b.value, ease(b.ease, t))
+    interpolate(a.value, b.value, ease(b.ease, t))
 }
 
 /// Whether every value of `value` is constant over `from..=to`.
@@ -356,6 +396,27 @@ mod tests {
         let half = motioner_core::Color::parse_hex("#FF000080").unwrap();
         let clear = motioner_core::Color::parse_hex("#00000000").unwrap();
         assert_eq!(Color::interpolate(half, clear, 0.5).a, 64);
+    }
+
+    #[test]
+    fn colour_sampling_follows_the_blend_space() {
+        let mut value = Animatable::new(Color::BLACK);
+        value.insert_key(Keyframe {
+            frame: 0,
+            value: Color::BLACK,
+            ease: Ease::Linear,
+        });
+        value.insert_key(Keyframe {
+            frame: 10,
+            value: Color::WHITE,
+            ease: Ease::Linear,
+        });
+        // Linear-light midpoint is sRGB 188; the display-referred midpoint is
+        // the naive 8-bit average, 128 (D-0065).
+        let linear = sample_color_at(&value, 5.0, BlendSpace::Linear);
+        let srgb = sample_color_at(&value, 5.0, BlendSpace::Srgb);
+        assert_eq!(linear.r, 188);
+        assert_eq!(srgb.r, 128);
     }
 
     #[test]

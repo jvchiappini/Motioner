@@ -17,17 +17,17 @@ const GOLDENS: [(i64, &[u8], &str); 3] = [
     (
         0,
         include_bytes!("../golden/effects_shadow_f0.png"),
-        "364f4539471e9a05fc362619947dc050b8a32b175bb6dc7107ac648a5d5dd00c",
+        "aa463313edb3e59ccf62f91b3bc6281fd77ff7b74b42d84377f9df2b03eb1d61",
     ),
     (
         30,
         include_bytes!("../golden/effects_blur_f30.png"),
-        "d85d4782c077191c4bd2a12318c2f34a2ee9fff692da02460d7b57d4f1ceb9d6",
+        "64ee80ed4fd3ef9170ab69ff58dd690ad5846157a604d1e3e7ab6c544c5b9b75",
     ),
     (
         60,
         include_bytes!("../golden/effects_glow_f60.png"),
-        "921ac0802b584ef1c661c21395a744eeedbd099d10c7ae81cd41e300138fd799",
+        "78cb96658b94a1fe2c8457ff3e300337ca48308ad1d3def98ee9cc9572f58bcb",
     ),
 ];
 const SOURCE: &str = include_str!(concat!(

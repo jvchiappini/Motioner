@@ -18,12 +18,12 @@ const GOLDENS: [(i64, &[u8], &str); 2] = [
     (
         90,
         include_bytes!("../../motioner_testkit/golden/demo_f090.png"),
-        "030d0fcbb6858a5eb1aa1a083d0bf707e92c45810ce3aae109bbb5504c46a3ea",
+        "bacdc66279ec272fbc09ac23bdca122aa1ba79bea18c6007bf68f4fff126d53a",
     ),
     (
         330,
         include_bytes!("../../motioner_testkit/golden/demo_f330.png"),
-        "142c438be71410ad07b8ab53688efe8cc5521c1e238ecf2f03c7e7ad16c01354",
+        "df717142a0b268a6364c80d1164ba2d745bbc8ba7e16346778e2a791cf20116b",
     ),
 ];
 

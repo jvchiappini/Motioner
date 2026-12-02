@@ -23,12 +23,12 @@ const GOLDENS: [(i64, &[u8], &str); 2] = [
     (
         30,
         include_bytes!("../golden/gradients_f30.png"),
-        "7fbd4bf40ef3daf6fee171bc7e97fba445e81d95e1c4de565c87345959338d9d",
+        "eb01a86bfeebd41643dca654d365b638abc70f3d41bd4f759f3e8b24dcf411a7",
     ),
     (
         105,
         include_bytes!("../golden/gradients_f105.png"),
-        "e5d237d9f9f9a517468cbc05906260523e37590599013b56022e9dfbded1aea7",
+        "4fd12e193cafc0da4a92b3ef9d81c28fee69d9e2f361d0ac6559ee38a851e27d",
     ),
 ];
 /// Source of the example composition.

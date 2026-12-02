@@ -118,6 +118,27 @@ impl Color {
         (encoded * 255.0).round() as u8
     }
 
+    /// Interpolates two colours in display-referred sRGB, alpha included.
+    ///
+    /// This is the colour midpoint a composition with
+    /// `blend_space="srgb"` uses (D-0065): the 8-bit display values blend
+    /// directly, matching the sRGB compositor of the frame.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    // Every channel is clamped to a byte before the cast.
+    pub fn lerp_srgb(a: Self, b: Self, t: f64) -> Self {
+        let channel = |from: u8, to: u8| {
+            let value = f64::from(from) + (f64::from(to) - f64::from(from)) * t;
+            value.round().clamp(0.0, 255.0) as u8
+        };
+        Self {
+            r: channel(a.r, b.r),
+            g: channel(a.g, b.g),
+            b: channel(a.b, b.b),
+            a: channel(a.a, b.a),
+        }
+    }
+
     /// Interpolates two colours in linear-light sRGB, alpha included (D-0028).
     ///
     /// This is the colour space every keyed colour channel uses, so a midpoint

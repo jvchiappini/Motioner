@@ -445,6 +445,10 @@ fn render_plan_into_target(
     )?;
     apply_clear(renderer, plan.background());
     renderer.harness.begin_frame();
+    renderer
+        .harness
+        .renderer_mut()
+        .set_blend_space_2d(space::blend_space(plan.blend_space()));
 
     let flip = space::composition_flip(renderer.width, renderer.height);
     let gradients = crate::gradients::GradientTable::build(plan, flip);

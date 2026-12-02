@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 const FRAME: i64 = 30;
 const GOLDEN: &[u8] = include_bytes!("../golden/blend_f30.png");
 /// SHA-256 of [`GOLDEN`], pinned so a drifting fixture is caught.
-const GOLDEN_SHA: &str = "052dd593d06b51db66d999bdf3f1aa65c1619f85f98366317f6cc9d52f58efcb";
+const GOLDEN_SHA: &str = "74554256e1393a0f7f490319ed3f1a9badc046cb64c0adb430331aa274bead8a";
 /// Source of the example composition.
 const SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

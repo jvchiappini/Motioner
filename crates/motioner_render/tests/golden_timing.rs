@@ -23,12 +23,12 @@ const GOLDENS: [(i64, &[u8], &str); 2] = [
     (
         30,
         include_bytes!("../../motioner_testkit/golden/timing_eases_f030.png"),
-        "688bde0291cd13b4c7aac67d9100da7e15e6474c9149e8ac790f413dfa931557",
+        "89c14a09bbdde7f6a5244e0cdae8e630cd3fb721fe3c0a5663171ee9199a5d2a",
     ),
     (
         400,
         include_bytes!("../../motioner_testkit/golden/timing_motion_blur_f400.png"),
-        "c18d50b69f9ebfa4b0dcf9cd4ccbd8d0313c130e72e3880e7559128af3705af9",
+        "9c78b6b27b8be94f5e3fca8822eaede05df646ce914b38e7bafa3e10cdb2e0de",
     ),
 ];
 
@@ -104,11 +104,12 @@ fn each_still_shows_its_timing_beat() -> Result<(), Box<dyn Error>> {
                 // each sub-frame moves 58.33 px. With shutter 180 and 8
                 // samples the sub-frame centres span 0.4375 frames, i.e.
                 // ~25.5 px. At x = 555 the square is fully covering in 6 of
-                // the 8 sub-frames (coverage 0.75); the expected colour is
-                // sRGB(0.75*linear(#FF5A6E) + 0.25*linear(#0B0F16)) =
-                // (225, 79, 97).
+                // the 8 sub-frames (coverage 0.75). Each sub-frame composites
+                // in sRGB (the default), then the accumulator averages them in
+                // linear light: (220, 77, 95). With blend_space="linear" the
+                // same coverage gives (225, 79, 97).
                 assert!(
-                    near(pixel(&pixels, width, 555, 380), [225, 79, 97], 4),
+                    near(pixel(&pixels, width, 555, 380), [220, 77, 95], 4),
                     "the blur streak must show the predicted 0.75 coverage"
                 );
                 // The static reference card is the same colour inside its

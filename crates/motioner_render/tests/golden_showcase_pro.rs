@@ -23,32 +23,32 @@ const GOLDENS: [(i64, &[u8], &str); 6] = [
     (
         180,
         include_bytes!("../../motioner_testkit/golden/showcase_pro_f180.png"),
-        "394e63dfa455fe94426b4ae975512b689069ee2297eb6940ce668cd5d432e88c",
+        "7cc99d86708c533c60b3834617d8ab2ef6dcf6be0a1f8dd7d5734627054095a9",
     ),
     (
         330,
         include_bytes!("../../motioner_testkit/golden/showcase_pro_f330.png"),
-        "a6a227c54d5a5212d10dce6c3d49766c2226f01fe5e26a567840af14fbd79688",
+        "a18272e18e940d808cb63405584fa03cafac0331ca5d5893fb5da65f87d12967",
     ),
     (
         600,
         include_bytes!("../../motioner_testkit/golden/showcase_pro_f600.png"),
-        "12c61ef096b2e5f3981a0e80a0c7a3f1cf808b7c2841b7b4331be8620fc0dbe4",
+        "64bf119904c605f609c49a13e29e38108b3dc7a9123add87351b119b5be9e4ec",
     ),
     (
         810,
         include_bytes!("../../motioner_testkit/golden/showcase_pro_f810.png"),
-        "7b322626429208ab7a03d9fc231506aaa72cac32baac4a68d2935b4d5f2dd16c",
+        "423d74deb6480459d154b1a1540a7411a6beac2e68deb9c29d8d990c811bd336",
     ),
     (
         1086,
         include_bytes!("../../motioner_testkit/golden/showcase_pro_f1086.png"),
-        "1560326b5d4d867885a74920ead3c73d4cd67bcce7e4c1123f1e7e10d1c017d0",
+        "2544830831d073e9e4321bc5ecba41b82c374a3749dc82d4ed05bf4da7b7dbc3",
     ),
     (
         1320,
         include_bytes!("../../motioner_testkit/golden/showcase_pro_f1320.png"),
-        "0be8f9a114f4aef00a43ac73eb8fbc07d38ec8e4995e079e290d76b64fab86e8",
+        "2e8c26c9e2f723b74bed572f1c18cafe9513c3fa21a3977204f82912603fda1c",
     ),
 ];
 

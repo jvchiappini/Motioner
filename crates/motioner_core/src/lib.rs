@@ -31,7 +31,7 @@ pub mod bounds;
 
 pub use animation::{Animatable, AnimatableVec2, Axis, BezierEase, BezierError, Ease, Keyframe};
 pub use color::{Color, ColorParseError};
-pub use document::{Composition, Document, MAX_CANVAS_SIZE};
+pub use document::{BlendSpace, Composition, Document, MAX_CANVAS_SIZE};
 pub use edit::{EditCommand, KeyRef, MoveKey};
 pub use effect::{
     BlurEffect, DropShadowEffect, Effect, EffectChannel, EffectChannelMut, EffectChannelRef,

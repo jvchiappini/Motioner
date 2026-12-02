@@ -117,7 +117,7 @@ The v0 surface:
 
 | Call | Purpose |
 |---|---|
-| `comp(name, width=1920, height=1080, fps=60, duration=5.0, background="#000000", motion_blur=False, shutter=180, samples=8)` | Create the composition; `shutter` is in `(0, 360]` degrees and `samples` in `1..=64` |
+| `comp(name, width=1920, height=1080, fps=60, duration=5.0, background="#000000", motion_blur=False, shutter=180, samples=8, blend_space="srgb")` | Create the composition; `shutter` is in `(0, 360]` degrees, `samples` in `1..=64`, and `blend_space` is `"srgb"` (default) or `"linear"` |
 | `group()` | Empty container |
 | `rect(width, height, radius=0, fill="#ffffff", stroke=None, stroke_width=0)` | Rectangle |
 | `circle(radius, fill="#ffffff", stroke=None, stroke_width=0)` | Circle |
@@ -177,8 +177,21 @@ Every content field except `text`, `align`, `weight`, `cap`, `join`,
 `key("tracking", t, 0.02)`, `key("line_height", t, 1.4)`,
 `key("stroke_width", t, 8)`, `key("trim_end", t, 1)`,
 `key("gain", t, 0.5)`, `key("pan", t, -0.5)`. Colours interpolate
-in linear-light sRGB; a `fill`/`stroke` keyed to `None` holds the previous
-colour until that key (a step). See D-0028.
+in the composition's blend space (D-0065): linear-light when
+`blend_space="linear"`, display-referred sRGB by default. A `fill`/`stroke`
+keyed to `None` holds the previous colour until that key (a step). See D-0028
+and D-0065.
+
+### 7.0 Blending space
+
+`comp(..., blend_space="srgb")` selects the space in which the composition
+blends and interpolates colour. `"srgb"` (the default) blends the
+display-referred values, matching After Effects, Figma, browsers and SVG
+renderers; `"linear"` keeps the physically-correct linear-light compositing.
+The setting covers coverage, alpha, layer composites, masks, effects and every
+blend mode. Keyed colours and gradient stops interpolate in the same space, so
+a red-to-green midpoint is `#BCBC00` in `srgb` and `#808000` in `linear`. A
+document without `blend_space` renders in `srgb`. See D-0065.
 
 ### 7.1 Paths
 
@@ -229,8 +242,9 @@ card.key("fill_stop1_color", 1.0, "#5CDBC5", ease="cubic_out")
 card.key("fill_stop1_offset", 0.0, 0.3)
 ```
 
-Interpolation is linear-light sRGB per channel, alpha included, exactly
-like `Color::lerp`. A pixel exactly at a stop offset shows the authored
+Interpolation follows the composition's blend space (D-0065): linear-light
+per channel when `blend_space="linear"`, display-referred sRGB by default,
+alpha included. A pixel exactly at a stop offset shows the authored
 sRGB byte. Setting a solid colour replaces the gradient; setting
 `fill="none"` clears it. `cap` and `join` stay discrete, and a gradient
 itself is not keyed as one value — key its stops instead.

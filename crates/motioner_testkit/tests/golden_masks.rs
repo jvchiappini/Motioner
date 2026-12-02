@@ -18,12 +18,12 @@ const GOLDENS: [(i64, &[u8], &str); 2] = [
     (
         36,
         include_bytes!("../golden/masks_alpha_reveal_f36.png"),
-        "b72541fba679d0fbf89e4a30b15fa0cf9cb813470fe353ecf0e7f375855531d2",
+        "12cbef76829fd7c6238b81f39221aff4a92ff9ce23a126f6ae0f7ed6c5f7d3a2",
     ),
     (
         150,
         include_bytes!("../golden/masks_luma_invert_f150.png"),
-        "2c5189e4ca73c3c0f4fe07d8ee5bad3471e4a6901dcf86ddc667de10d149acae",
+        "e71961129d5767ab18e535d5938a41549e769ed6429f8b8494101fa31bfd9fff",
     ),
 ];
 const SOURCE: &str = include_str!(concat!(
@@ -106,11 +106,11 @@ fn each_still_shows_its_mask_beat() -> Result<(), Box<dyn Error>> {
                 // by both the card and the disc is darker than the untouched
                 // card, while the card outside the disc is unaffected.
                 assert!(
-                    within(pixel(&pixels, width, 560, 400), [94, 203, 239]),
+                    within(pixel(&pixels, width, 560, 400), [82, 186, 239]),
                     "the card outside the disc keeps its gradient"
                 );
                 assert!(
-                    within(pixel(&pixels, width, 480, 470), [51, 242, 230]),
+                    within(pixel(&pixels, width, 480, 470), [51, 241, 230]),
                     "the card corner outside the disc keeps its gradient"
                 );
                 let outside = pixel(&pixels, width, 330, 400);
@@ -131,12 +131,12 @@ fn each_still_shows_its_mask_beat() -> Result<(), Box<dyn Error>> {
                 );
                 // The disc moved to x=560 and dims the card there.
                 assert!(
-                    within(pixel(&pixels, width, 330, 400), [79, 173, 247]),
+                    within(pixel(&pixels, width, 330, 400), [77, 161, 246]),
                     "the card outside the disc keeps its gradient"
                 );
                 let hole = pixel(&pixels, width, 560, 400);
                 assert!(
-                    within(hole, [85, 182, 215]),
+                    within(hole, [68, 149, 192]),
                     "the luma overlap must be a translucent window: {hole:?}"
                 );
                 assert!(
@@ -144,7 +144,7 @@ fn each_still_shows_its_mask_beat() -> Result<(), Box<dyn Error>> {
                     "the window must be darker than the untouched card: {hole:?}"
                 );
                 assert!(
-                    within(pixel(&pixels, width, 480, 470), [46, 217, 206]),
+                    within(pixel(&pixels, width, 480, 470), [43, 193, 185]),
                     "the pixel covered by the moved disc is dimmed"
                 );
             }

@@ -19,6 +19,48 @@ use crate::time::{frame_within_bounds, Frame, FrameRate};
 /// Largest accepted canvas side in pixels.
 pub const MAX_CANVAS_SIZE: u32 = 8192;
 
+/// The space in which a composition blends and interpolates colour (D-0065).
+///
+/// Motioner defaults to [`BlendSpace::Srgb`], the display-referred space After
+/// Effects, Figma, browsers and SVG renderers use.  [`BlendSpace::Linear`]
+/// keeps the physically-correct linear-light compositing that D-0028 described
+/// and is opt-in per composition with `comp(blend_space="linear")`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BlendSpace {
+    /// Display-referred sRGB blending (the default).
+    #[default]
+    Srgb,
+    /// Linear-light blending.
+    Linear,
+}
+
+impl BlendSpace {
+    /// Parses the MDF value (`"srgb"` or `"linear"`, case-insensitive).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.to_ascii_lowercase().as_str() {
+            "srgb" => Some(Self::Srgb),
+            "linear" => Some(Self::Linear),
+            _ => None,
+        }
+    }
+
+    /// The MDF text of this space.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Srgb => "srgb",
+            Self::Linear => "linear",
+        }
+    }
+
+    /// `true` for [`BlendSpace::Srgb`].
+    #[must_use]
+    pub const fn is_srgb(self) -> bool {
+        matches!(self, Self::Srgb)
+    }
+}
+
 /// Canvas, time base and background of a composition.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Composition {
@@ -31,6 +73,7 @@ pub struct Composition {
     motion_blur: bool,
     shutter: f64,
     samples: u32,
+    blend_space: BlendSpace,
 }
 
 impl Composition {
@@ -66,7 +109,21 @@ impl Composition {
             motion_blur: false,
             shutter: 180.0,
             samples: 8,
+            blend_space: BlendSpace::Srgb,
         })
+    }
+
+    /// Sets the composition's blend and interpolation space (`comp(blend_space=)`).
+    #[must_use]
+    pub const fn with_blend_space(mut self, blend_space: BlendSpace) -> Self {
+        self.blend_space = blend_space;
+        self
+    }
+
+    /// The composition's blend and interpolation space (D-0065).
+    #[must_use]
+    pub const fn blend_space(&self) -> BlendSpace {
+        self.blend_space
     }
 
     /// Sets the motion-blur settings (`comp(..., motion_blur=...)`).
@@ -1970,6 +2027,25 @@ mod tests {
     fn document() -> Document {
         let fps = FrameRate::new(60, 1).unwrap();
         Document::new(Composition::new("Test", 320, 240, fps, 60, Color::BLACK).unwrap())
+    }
+
+    #[test]
+    fn blend_space_defaults_to_srgb_and_parses_both_names() {
+        assert_eq!(document().composition().blend_space(), BlendSpace::Srgb);
+        assert_eq!(BlendSpace::parse("sRGB"), Some(BlendSpace::Srgb));
+        assert_eq!(BlendSpace::parse("Linear"), Some(BlendSpace::Linear));
+        assert_eq!(BlendSpace::parse("oklab"), None);
+        let linear = Composition::new(
+            "L",
+            64,
+            64,
+            FrameRate::new(60, 1).unwrap(),
+            10,
+            Color::BLACK,
+        )
+        .unwrap()
+        .with_blend_space(BlendSpace::Linear);
+        assert_eq!(linear.blend_space(), BlendSpace::Linear);
     }
 
     fn dot() -> NodeContent {

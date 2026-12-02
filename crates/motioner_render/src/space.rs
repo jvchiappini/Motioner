@@ -96,6 +96,19 @@ pub(crate) fn z_for(index: u32, total: u32) -> f32 {
     to_f32(-50.0 + (index + 0.5) * (100.0 / total))
 }
 
+/// Maps Motioner's composition blend space to the engine's `Pure2D` space.
+///
+/// Motioner's `srgb` default is the display-referred blend that designers
+/// expect (D-0065); the engine keeps `Linear` as its own default so engine
+/// consumers are unchanged.
+#[must_use]
+pub fn blend_space(space: motioner_core::BlendSpace) -> ferrous_2d::render::BlendSpace2d {
+    match space {
+        motioner_core::BlendSpace::Srgb => ferrous_2d::render::BlendSpace2d::Srgb,
+        motioner_core::BlendSpace::Linear => ferrous_2d::render::BlendSpace2d::Linear,
+    }
+}
+
 /// Converts one 8-bit sRGB channel to linear light.
 ///
 /// Applies the exact piecewise sRGB EOTF. Alpha is already linear coverage and

@@ -3,12 +3,15 @@
 use std::collections::HashSet;
 
 use motioner_core::{
-    AnimatableVec2, Axis, BlendMode, DashSpec, Document, Effect, Frame, GeometryChannel, Gradient,
-    Mesh, Node, NodeContent, NodeId, PaintSpec, TextAnimator, TrimSpec,
+    AnimatableVec2, Axis, BlendMode, BlendSpace, DashSpec, Document, Effect, Frame,
+    GeometryChannel, Gradient, Mesh, Node, NodeContent, NodeId, PaintSpec, TextAnimator, TrimSpec,
 };
 
 use crate::affine::Affine2;
-use crate::curve::{ease, keys_outside_range, sample_at, sample_geometry_at, sample_vec2_at};
+use crate::curve::{
+    ease, keys_outside_range, sample_at, sample_color_at, sample_geometry_at,
+    sample_optional_color_at, sample_vec2_at,
+};
 use crate::plan::{
     EffectValue, ItemShape, PlanLayer, PlanMask, RenderItem, RenderPlan, ResolvedFill,
     ResolvedGradient, ResolvedPaint, ResolvedPath, ResolvedStop, ResolvedStroke,
@@ -111,6 +114,8 @@ struct FragmentScratch {
 #[derive(Debug, Default)]
 pub struct Evaluator {
     stack: Vec<Pending>,
+    /// Blend and interpolation space of the document being evaluated (D-0065).
+    blend_space: BlendSpace,
     /// Every node used as a mask source (skipped in the normal stream).
     mask_sources: HashSet<NodeId>,
     /// Last evaluated top-level subtrees, indexed by `NodeId::raw()`.
@@ -274,6 +279,8 @@ impl Evaluator {
         plan.height = composition.height();
         plan.frame = frame;
         plan.background = Some(composition.background());
+        plan.blend_space = composition.blend_space();
+        self.blend_space = composition.blend_space();
         plan.items.clear();
         plan.layers.clear();
         plan.gradients.clear();
@@ -573,7 +580,7 @@ impl Evaluator {
                     start: plan.items.len(),
                     end: plan.items.len(),
                     blend: node.blend(),
-                    effects: resolved_effects(node, time),
+                    effects: resolved_effects(node, time, self.blend_space),
                     mask,
                 });
                 self.stack.push(Pending::CloseLayer { index });
@@ -604,7 +611,8 @@ impl Evaluator {
                     continue;
                 }
             }
-            if let Some(shape) = item_shape(node.id(), node.content(), time, plan) {
+            if let Some(shape) = item_shape(node.id(), node.content(), time, plan, self.blend_space)
+            {
                 plan.items.push(RenderItem {
                     node: node.id(),
                     transform,
@@ -928,12 +936,12 @@ fn effects_static(effects: &[Effect], from: Frame, to: Frame) -> bool {
 }
 
 /// Samples a node's effect stack, in application order.
-fn resolved_effects(node: &Node, time: f64) -> Vec<EffectValue> {
+fn resolved_effects(node: &Node, time: f64, space: BlendSpace) -> Vec<EffectValue> {
     node.effects()
         .iter()
         .map(|effect| match effect {
             Effect::DropShadow(effect) => EffectValue::DropShadow {
-                color: sample_at(&effect.color, time),
+                color: sample_color_at(&effect.color, time, space),
                 offset: sample_vec2_at(&effect.offset, time),
                 blur: sample_at(&effect.blur, time),
                 opacity: sample_at(&effect.opacity, time),
@@ -942,7 +950,7 @@ fn resolved_effects(node: &Node, time: f64) -> Vec<EffectValue> {
                 radius: sample_at(&effect.radius, time),
             },
             Effect::Glow(effect) => EffectValue::Glow {
-                color: sample_at(&effect.color, time),
+                color: sample_color_at(&effect.color, time, space),
                 radius: sample_at(&effect.radius, time),
                 intensity: sample_at(&effect.intensity, time),
             },
@@ -956,6 +964,7 @@ fn item_shape(
     content: &NodeContent,
     time: f64,
     plan: &mut RenderPlan,
+    space: BlendSpace,
 ) -> Option<ItemShape> {
     match content {
         NodeContent::Group | NodeContent::Audio(_) => None,
@@ -968,11 +977,11 @@ fn item_shape(
             width: sample_at(width, time),
             height: sample_at(height, time),
             radius: sample_at(radius, time),
-            paint: resolved_paint(paint, time, plan),
+            paint: resolved_paint(paint, time, plan, space),
         }),
         NodeContent::Circle { radius, paint } => Some(ItemShape::Circle {
             radius: sample_at(radius, time),
-            paint: resolved_paint(paint, time, plan),
+            paint: resolved_paint(paint, time, plan, space),
         }),
         NodeContent::Path {
             geometry,
@@ -983,7 +992,7 @@ fn item_shape(
             dash,
             dash_offset,
         } => {
-            let resolved = resolved_paint(paint, time, plan);
+            let resolved = resolved_paint(paint, time, plan, space);
             let geometry = sample_geometry_at(geometry, time)?;
             let index = plan.paths.len();
             plan.paths.push(ResolvedPath {
@@ -1003,11 +1012,13 @@ fn item_shape(
         }
         NodeContent::Text(text) => {
             let (color, gradient) = match text.gradient.as_ref() {
-                Some(gradient) => match resolve_gradient(gradient, time, plan) {
-                    ResolvedFill::Gradient(index) => (sample_at(&text.color, time), Some(index)),
+                Some(gradient) => match resolve_gradient(gradient, time, plan, space) {
+                    ResolvedFill::Gradient(index) => {
+                        (sample_color_at(&text.color, time, space), Some(index))
+                    }
                     ResolvedFill::Solid(color) => (color, None),
                 },
-                None => (sample_at(&text.color, time), None),
+                None => (sample_color_at(&text.color, time, space), None),
             };
             let animations = if text.animators.is_empty() {
                 None
@@ -1087,24 +1098,31 @@ fn item_shape(
 ///
 /// A stroke is drawn only when its colour is present and its width is above
 /// zero, the same rule the constructors use for `stroke_width = 0`.
-fn resolved_paint(spec: &PaintSpec, time: f64, plan: &mut RenderPlan) -> ResolvedPaint {
+fn resolved_paint(
+    spec: &PaintSpec,
+    time: f64,
+    plan: &mut RenderPlan,
+    space: BlendSpace,
+) -> ResolvedPaint {
     let width = sample_at(&spec.stroke_width, time);
     let fill = match spec.fill_gradient.as_ref() {
-        Some(gradient) => Some(resolve_gradient(gradient, time, plan)),
-        None => sample_at(&spec.fill, time).map(ResolvedFill::Solid),
+        Some(gradient) => Some(resolve_gradient(gradient, time, plan, space)),
+        None => sample_optional_color_at(&spec.fill, time, space).map(ResolvedFill::Solid),
     };
     let stroke = if width > 0.0 {
         match spec.stroke_gradient.as_ref() {
             Some(gradient) => Some(ResolvedStroke {
-                paint: resolve_gradient(gradient, time, plan),
+                paint: resolve_gradient(gradient, time, plan, space),
                 width,
                 non_scaling: spec.non_scaling_stroke,
             }),
-            None => sample_at(&spec.stroke, time).map(|color| ResolvedStroke {
-                paint: ResolvedFill::Solid(color),
-                width,
-                non_scaling: spec.non_scaling_stroke,
-            }),
+            None => {
+                sample_optional_color_at(&spec.stroke, time, space).map(|color| ResolvedStroke {
+                    paint: ResolvedFill::Solid(color),
+                    width,
+                    non_scaling: spec.non_scaling_stroke,
+                })
+            }
         }
     } else {
         None
@@ -1118,13 +1136,18 @@ fn resolved_paint(spec: &PaintSpec, time: f64, plan: &mut RenderPlan) -> Resolve
 /// a neighbour still produces a valid ramp. A gradient that degenerates to
 /// fewer than two stops falls back to its first colour instead of drawing a
 /// flat ramp.
-fn resolve_gradient(gradient: &Gradient, time: f64, plan: &mut RenderPlan) -> ResolvedFill {
+fn resolve_gradient(
+    gradient: &Gradient,
+    time: f64,
+    plan: &mut RenderPlan,
+    space: BlendSpace,
+) -> ResolvedFill {
     let mut stops: Vec<ResolvedStop> = gradient
         .stops()
         .iter()
         .map(|stop| ResolvedStop {
             offset: sample_at(&stop.offset, time).clamp(0.0, 1.0),
-            color: sample_at(&stop.color, time),
+            color: sample_color_at(&stop.color, time, space),
         })
         .collect();
     if stops.len() < 2 {

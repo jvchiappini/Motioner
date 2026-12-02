@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 /// The golden still, embedded so the test does not depend on the cwd.
 const GOLDEN_PNG: &[u8] = include_bytes!("../golden/animatable_f45.png");
 /// SHA-256 of [`GOLDEN_PNG`], stored to detect a silently replaced reference.
-const GOLDEN_SHA256: &str = "de69d5264dc8669c79a6f908602eb841e8565e7e3731e2b00d144617d5c16353";
+const GOLDEN_SHA256: &str = "af6d883206888daea7282fa8fb5711c52be04abebe0f09f5fd4677d58fbb771c";
 /// Source of the example composition.
 const SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

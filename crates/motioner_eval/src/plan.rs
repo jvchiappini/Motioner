@@ -256,6 +256,8 @@ pub struct RenderPlan {
     pub(crate) height: u32,
     pub(crate) frame: Frame,
     pub(crate) background: Option<Color>,
+    /// Blend and interpolation space of the composition (D-0065).
+    pub(crate) blend_space: motioner_core::BlendSpace,
     pub(crate) items: Vec<RenderItem>,
     /// Offscreen layers wrapping item ranges, in opening order.
     pub(crate) layers: Vec<PlanLayer>,
@@ -324,6 +326,12 @@ impl RenderPlan {
     #[must_use]
     pub fn background(&self) -> Color {
         self.background.unwrap_or(Color::BLACK)
+    }
+
+    /// The blend and interpolation space of the composition (D-0065).
+    #[must_use]
+    pub fn blend_space(&self) -> motioner_core::BlendSpace {
+        self.blend_space
     }
 
     /// The composition frame this plan was evaluated at.

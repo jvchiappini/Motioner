@@ -319,6 +319,7 @@ impl Scene {
             "samples",
             "theme",
             "tempo",
+            "blend_space",
         ];
         let bound = bind("comp", &params, 1, args)?;
         let max_side = i64::from(MAX_CANVAS_SIZE);
@@ -347,6 +348,20 @@ impl Scene {
         let samples = bound.integer_in(8, 8, 1, 64)?;
         let samples = u32::try_from(samples)
             .map_err(|_| HostError::value_error("comp(): 'samples' is out of range"))?;
+        let blend_space = match bound.get(11) {
+            None | Some(Value::None) => motioner_core::BlendSpace::Srgb,
+            Some(Value::Str(text)) => motioner_core::BlendSpace::parse(text).ok_or_else(|| {
+                HostError::value_error(format!(
+                    "comp(): 'blend_space' must be \"srgb\" or \"linear\", got {text:?}"
+                ))
+            })?,
+            Some(other) => {
+                return Err(HostError::type_error(format!(
+                    "comp(): 'blend_space' must be \"srgb\" or \"linear\", got {}",
+                    other.type_name()
+                )))
+            }
+        };
         // Theme and tempo come first so a background token resolves against
         // the theme this composition asks for, not the previous one.
         self.apply_comp_design(&bound)?;
@@ -370,6 +385,7 @@ impl Scene {
             },
         )
         .and_then(|composition| composition.with_motion_blur(motion_blur, shutter, samples))
+        .map(|composition| composition.with_blend_space(blend_space))
         .map_err(|error| core_error(&error))?;
         self.document = Some(Document::new(composition));
         Ok(Value::None)

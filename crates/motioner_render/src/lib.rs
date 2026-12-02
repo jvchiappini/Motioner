@@ -12,7 +12,7 @@
 //! editor can paint the same plan into the window's `Pure2D` pass. The default
 //! build stays engine-free at the API boundary.
 //!
-//! The renderer is deterministic — the only wall-clock value it reports is
+//! The renderer is deterministic â€” the only wall-clock value it reports is
 //! [`FrameStats::cpu_ms`], which is diagnostic and never drives a decision.
 //!
 //! The coordinate, colour, depth and text contracts are documented in the crate
@@ -603,7 +603,7 @@ pub(crate) fn ensure_image_texture(
 /// The single drawing surface abstraction shared by the headless and live
 /// paths.
 ///
-/// Every "plan item → engine draw" decision lives above this trait; the two
+/// Every "plan item â†’ engine draw" decision lives above this trait; the two
 /// implementations only forward to the matching engine method. That is what
 /// guarantees the golden frame and the live preview cannot drift apart.
 trait Canvas2d {
@@ -1238,7 +1238,7 @@ impl fmt::Display for RenderError {
 impl std::error::Error for RenderError {}
 
 impl FrameRenderer {
-    /// Creates a headless renderer for a `width` × `height` composition.
+    /// Creates a headless renderer for a `width` Ã— `height` composition.
     ///
     /// The engine registers the embedded Roboto font once. Other font families
     /// requested by a document fall back to Roboto (see the crate README).
@@ -1947,6 +1947,7 @@ impl LivePainter {
         for texture in self.pending_image_frees.drain(..) {
             renderer.free_sprite_texture(texture);
         }
+        renderer.set_blend_space_2d(space::blend_space(plan.blend_space()));
         self.ensure_faces(renderer, document, plan)?;
         let flip = fit.transform(space::composition_flip(plan.width(), plan.height()));
         let gradients = {
@@ -2015,6 +2016,7 @@ impl LivePainter {
         for texture in self.pending_image_frees.drain(..) {
             renderer.free_sprite_texture(texture);
         }
+        renderer.set_blend_space_2d(space::blend_space(plan.blend_space()));
         self.ensure_faces(renderer, document, plan)?;
         let flip = fit.transform(space::composition_flip(plan.width(), plan.height()));
         let gradients = {

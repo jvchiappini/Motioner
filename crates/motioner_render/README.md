@@ -140,11 +140,18 @@ therefore uses `M_text = F.then(item.transform).then(S)` with `S = diag(1, -1)`.
 ## Colour contract
 
 Document colours are 8-bit sRGB with straight (non-premultiplied) alpha. The
-engine renders in linear light into an sRGB target, so every RGB channel goes
-through the exact piecewise sRGB EOTF before submission. Alpha is already linear
-coverage and is not transformed. Keyed colours are interpolated by the
-evaluator in the same linear-light space before they reach the plan, so a
-keyed fill and a stacked alpha gradient of the same stops agree (D-0028).
+composition's `blend_space` decides where colour is blended and interpolated
+(D-0065): `srgb` (the default) blends display-referred values, `linear` keeps
+the D-0028 linear-light compositing. The adapter maps it to the engine's
+`BlendSpace2d`; the engine's Pure2D root and present pass make both the headless
+frame and the editor preview produce the same bytes (pinned by
+`tests/blend_space_paths.rs`).
+
+In `linear`, every RGB channel goes through the exact piecewise sRGB EOTF before
+submission and keyed colours are interpolated linear-light by the evaluator. In
+`srgb`, the engine encodes each straight colour and blends the encoded values,
+and the evaluator interpolates the display values. Alpha is always linear
+coverage and is not transformed.
 
 For every fill, stroke and text draw the instance colour is
 
