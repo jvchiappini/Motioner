@@ -37,6 +37,10 @@ pub(crate) struct GuiSurface<Msg: Clone> {
     scale: f32,
     pointer: ferrous_core::glam::Vec2,
     started: std::time::Instant,
+    /// The last frame's command ranges outside the overlays' layers.
+    base: Vec<std::ops::Range<usize>>,
+    /// The last frame's command ranges of the overlays' layers.
+    overlays: Vec<std::ops::Range<usize>>,
 }
 
 impl<Msg: Clone> GuiSurface<Msg> {
@@ -58,6 +62,8 @@ impl<Msg: Clone> GuiSurface<Msg> {
             scale: 1.0,
             pointer: ferrous_core::glam::Vec2::ZERO,
             started: std::time::Instant::now(),
+            base: Vec::new(),
+            overlays: Vec::new(),
         }
     }
 
@@ -158,6 +164,12 @@ impl<Msg: Clone> GuiSurface<Msg> {
         let now_ms = self.started.elapsed().as_secs_f64() * 1000.0;
         let _ = self.ui.set_time_ms(now_ms);
         self.ui.paint(view, &mut self.frame, &mut self.text);
+        split_overlays(
+            self.ui.tree(),
+            &self.frame.display_list.commands,
+            &mut self.base,
+            &mut self.overlays,
+        );
         for command in &self.frame.display_list.commands {
             if let guimaker::display_list::DrawCommand::Text { run, .. } = command {
                 ctx.request_glyphs(&run.text);
@@ -194,7 +206,7 @@ impl<Msg: Clone> GuiSurface<Msg> {
         );
     }
 
-    /// Encodes everything except the anchored overlays (menus, popovers).
+    /// Encodes everything except the overlays (menus, popovers, toasts).
     ///
     /// A host that paints its own content between the surface's base and its
     /// overlays calls this, draws, then calls [`Self::draw_overlays`], so an
@@ -204,76 +216,34 @@ impl<Msg: Clone> GuiSurface<Msg> {
         gui: &mut ferrous_ui_render::GuiBatch,
         font: &ferrous_font::Font,
     ) {
-        let (base, _) = self.split_overlays();
         let commands = &self.frame.display_list.commands;
-        for range in base {
-            self.renderer
-                .encode_commands(&commands[range], self.viewport, self.scale, gui, font);
+        for range in &self.base {
+            self.renderer.encode_commands(
+                &commands[range.clone()],
+                self.viewport,
+                self.scale,
+                gui,
+                font,
+            );
         }
     }
 
-    /// Encodes only the anchored overlays; see [`Self::draw_base`].
+    /// Encodes only the overlays; see [`Self::draw_base`].
     pub(crate) fn draw_overlays(
         &mut self,
         gui: &mut ferrous_ui_render::GuiBatch,
         font: &ferrous_font::Font,
     ) {
-        let (_, overlays) = self.split_overlays();
         let commands = &self.frame.display_list.commands;
-        for range in overlays {
-            self.renderer
-                .encode_commands(&commands[range], self.viewport, self.scale, gui, font);
-        }
-    }
-
-    /// The command ranges outside and inside the anchored overlays' paint
-    /// layers. `GUIMaker` wraps each in-window anchored overlay in a
-    /// `LayerPush` / `LayerPop` pair owned by the overlay's node.
-    fn split_overlays(&self) -> (Vec<std::ops::Range<usize>>, Vec<std::ops::Range<usize>>) {
-        use guimaker::display_list::DrawCommand;
-        let commands = &self.frame.display_list.commands;
-        let tree = self.ui.tree();
-        let mut base = Vec::new();
-        let mut overlays = Vec::new();
-        let mut start = 0;
-        let mut index = 0;
-        while index < commands.len() {
-            let anchored = matches!(
-                &commands[index],
-                DrawCommand::LayerPush { node, .. }
-                    if tree.node(*node).is_some_and(|node| node.style.anchor.is_some())
+        for range in &self.overlays {
+            self.renderer.encode_commands(
+                &commands[range.clone()],
+                self.viewport,
+                self.scale,
+                gui,
+                font,
             );
-            if !anchored {
-                index += 1;
-                continue;
-            }
-            if start < index {
-                base.push(start..index);
-            }
-            let mut depth = 0usize;
-            let mut end = index;
-            while end < commands.len() {
-                match &commands[end] {
-                    DrawCommand::LayerPush { .. } => depth += 1,
-                    DrawCommand::LayerPop { .. } => {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-                end += 1;
-            }
-            let end = (end + 1).min(commands.len());
-            overlays.push(index..end);
-            index = end;
-            start = end;
         }
-        if start < commands.len() {
-            base.push(start..commands.len());
-        }
-        (base, overlays)
     }
 
     /// Whether `(x, y)` (physical pixels) is over one of the surface's own
@@ -288,6 +258,72 @@ impl<Msg: Clone> GuiSurface<Msg> {
             .tree()
             .node(hit)
             .is_some_and(|node| node.kind != guimaker::view::NodeKind::Canvas)
+    }
+}
+
+/// Splits a frame's commands into the ranges outside and inside the overlays'
+/// paint layers: the in-window anchored overlays (menus, popovers) and the
+/// later layers of a root stack (toasts, window dialogs). `GUIMaker` wraps
+/// each in a `LayerPush` / `LayerPop` pair owned by the layer's node. The
+/// vectors are cleared and refilled, so their capacity is reused.
+fn split_overlays<Msg>(
+    tree: &guimaker::view::Tree<Msg>,
+    commands: &[guimaker::display_list::DrawCommand],
+    base: &mut Vec<std::ops::Range<usize>>,
+    overlays: &mut Vec<std::ops::Range<usize>>,
+) {
+    use guimaker::display_list::DrawCommand;
+    base.clear();
+    overlays.clear();
+    // The root, when it is a stack: its later children are overlays.
+    let root_stack = tree
+        .nodes
+        .first()
+        .filter(|root| root.parent.is_none() && root.kind == guimaker::view::NodeKind::Stack)
+        .map(|root| (root.id, root.children.first().copied()));
+    let overlay = |id: guimaker::view::NodeId| {
+        tree.node(id).is_some_and(|node| {
+            node.style.anchor.is_some()
+                || root_stack
+                    .is_some_and(|(root, first)| node.parent == Some(root) && Some(id) != first)
+        })
+    };
+    let mut start = 0;
+    let mut index = 0;
+    while index < commands.len() {
+        let raised = matches!(
+            &commands[index],
+            DrawCommand::LayerPush { node, .. } if overlay(*node)
+        );
+        if !raised {
+            index += 1;
+            continue;
+        }
+        if start < index {
+            base.push(start..index);
+        }
+        let mut depth = 0usize;
+        let mut end = index;
+        while end < commands.len() {
+            match &commands[end] {
+                DrawCommand::LayerPush { .. } => depth += 1,
+                DrawCommand::LayerPop { .. } => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            end += 1;
+        }
+        let end = (end + 1).min(commands.len());
+        overlays.push(index..end);
+        index = end;
+        start = end;
+    }
+    if start < commands.len() {
+        base.push(start..commands.len());
     }
 }
 
@@ -349,4 +385,102 @@ pub(crate) fn click_at<Msg: Clone>(
     });
     ui.paint(view, &mut frame, &mut text);
     std::mem::take(&mut frame.messages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guimaker::display_list::DrawCommand;
+
+    /// The overlay ranges of `view`, as the node keys whose layer opens each.
+    fn overlay_keys(view: &Element<()>) -> (Vec<String>, usize) {
+        let mut ui = Ui::new(crate::theme::ui_theme());
+        ui.set_viewport(Size::new(800.0, 600.0), 1.0);
+        let mut frame = Frame::new();
+        let mut text = FerrousTextSystem::new();
+        ui.paint(view, &mut frame, &mut text);
+        let (mut base, mut overlays) = (Vec::new(), Vec::new());
+        split_overlays(
+            ui.tree(),
+            &frame.display_list.commands,
+            &mut base,
+            &mut overlays,
+        );
+        let keys = overlays
+            .iter()
+            .map(|range| match &frame.display_list.commands[range.start] {
+                DrawCommand::LayerPush { node, .. } => ui
+                    .tree()
+                    .node(*node)
+                    .and_then(|node| match node.key {
+                        Some(guimaker::view::Key::Static(name)) => Some(name.to_owned()),
+                        _ => None,
+                    })
+                    .unwrap_or_default(),
+                other => panic!("an overlay range starts with {other:?}"),
+            })
+            .collect();
+        let covered: usize = base
+            .iter()
+            .chain(&overlays)
+            .map(ExactSizeIterator::len)
+            .sum();
+        assert_eq!(
+            covered,
+            frame.display_list.commands.len(),
+            "every command once"
+        );
+        (keys, base.len())
+    }
+
+    fn surface(key: &'static str) -> Element<()> {
+        Element::row()
+            .key(key)
+            .width(SizeSpec::Fill)
+            .height(SizeSpec::Fill)
+            .bg(guimaker::prelude::ColorRole::Surface)
+    }
+
+    use guimaker::prelude::SizeSpec;
+
+    #[test]
+    fn the_root_stacks_later_layers_and_anchored_menus_are_overlays() {
+        let view = Element::stack()
+            .key("root")
+            .width(SizeSpec::Fill)
+            .height(SizeSpec::Fill)
+            .child(
+                Element::column()
+                    .key("main")
+                    .child(
+                        Element::overlay()
+                            .child(surface("button").width(SizeSpec::Px(40.0)))
+                            .child(
+                                surface("menu")
+                                    .width(SizeSpec::Px(80.0))
+                                    .height(SizeSpec::Px(80.0))
+                                    .overlay_on(0, guimaker::overlay::Side::Bottom, 4.0),
+                            ),
+                    )
+                    // An inner stack's later layer is not a window overlay.
+                    .child(
+                        Element::stack()
+                            .child(surface("under"))
+                            .child(surface("inner")),
+                    ),
+            )
+            .child(surface("toasts"));
+        let (keys, _) = overlay_keys(&view);
+        assert_eq!(keys, ["menu", "toasts"]);
+    }
+
+    #[test]
+    fn a_column_root_has_no_layer_overlays() {
+        let view = Element::column()
+            .key("root")
+            .child(Element::stack().child(surface("a")).child(surface("b")));
+        let (keys, base) = overlay_keys(&view);
+        assert!(keys.is_empty(), "{keys:?}");
+        assert_eq!(base, 1);
+    }
 }

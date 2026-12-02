@@ -280,7 +280,11 @@ impl PreviewApp {
         if let Some(start) = self.start.as_mut() {
             start.error = Some(message.to_owned());
         } else {
-            self.toast = Some((message.to_owned(), Instant::now()));
+            self.toast = Some((
+                message.to_owned(),
+                crate::shell::ToastTone::Failed,
+                Instant::now(),
+            ));
         }
     }
 
@@ -533,7 +537,11 @@ impl PreviewApp {
         if let Some(message) = failure {
             self.report(&message);
         } else if imported > 0 {
-            self.toast = Some((format!("imported {imported} asset(s)"), Instant::now()));
+            self.toast = Some((
+                format!("imported {imported} asset(s)"),
+                crate::shell::ToastTone::Done,
+                Instant::now(),
+            ));
         }
         let fonts = host.fonts(&composition);
         let mut families: Vec<String> =
@@ -553,7 +561,11 @@ impl PreviewApp {
         let composition = self.editor.session().path().to_path_buf();
         match host.remove_asset(&composition, key) {
             Ok(()) => {
-                self.toast = Some((format!("removed {key}"), Instant::now()));
+                self.toast = Some((
+                    format!("removed {key}"),
+                    crate::shell::ToastTone::Done,
+                    Instant::now(),
+                ));
                 self.refresh_assets();
             }
             Err(message) => self.report(&message),
@@ -580,7 +592,11 @@ impl PreviewApp {
         let composition = self.editor.session().path().to_path_buf();
         match host.place_asset(&composition, key, frame, pos) {
             Ok(()) => {
-                self.toast = Some((format!("placed {key}"), Instant::now()));
+                self.toast = Some((
+                    format!("placed {key}"),
+                    crate::shell::ToastTone::Done,
+                    Instant::now(),
+                ));
                 self.run(&Command::Reload);
                 self.refresh_assets();
             }
@@ -596,7 +612,11 @@ impl PreviewApp {
         let composition = self.editor.session().path().to_path_buf();
         match host.remove_unused_assets(&composition) {
             Ok(count) => {
-                self.toast = Some((format!("removed {count} unused asset(s)"), Instant::now()));
+                self.toast = Some((
+                    format!("removed {count} unused asset(s)"),
+                    crate::shell::ToastTone::Done,
+                    Instant::now(),
+                ));
                 self.refresh_assets();
             }
             Err(message) => self.report(&message),
@@ -612,7 +632,11 @@ impl PreviewApp {
         match host.restore(&composition) {
             Ok(()) => {
                 self.recovery = None;
-                self.toast = Some(("restored the backup".to_owned(), Instant::now()));
+                self.toast = Some((
+                    "restored the backup".to_owned(),
+                    crate::shell::ToastTone::Done,
+                    Instant::now(),
+                ));
                 self.run(&Command::Reload);
             }
             Err(message) => self.report(&message),

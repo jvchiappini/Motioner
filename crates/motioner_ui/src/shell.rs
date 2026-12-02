@@ -16,8 +16,8 @@
 //! [`crate::Layout`]. That replaces the hand-computed `Layout::compute`.
 
 use guimaker::components::{
-    badge, button, caption, icon_box, icon_button, label_text, menu, status_bar, tabs,
-    ButtonVariant, MenuItem, StateSpec,
+    badge, button, caption, icon_box, icon_button, label_text, menu, status_bar, tabs, toast_stack,
+    ButtonVariant, MenuItem, StateSpec, Toast,
 };
 use guimaker::icons::Icon;
 use guimaker::prelude::{
@@ -71,6 +71,8 @@ pub(crate) enum ShellMsg {
     AssetView(AssetView),
     /// Remove the assets no layer uses.
     RemoveUnused,
+    /// Close the toast.
+    DismissToast,
 }
 
 /// The top bar height the shell's toolbar resolves to, in logical pixels.
@@ -86,6 +88,9 @@ pub(crate) struct ShellModel {
     pub file_name: String,
     /// Whether the program has errors (the file dot turns red).
     pub file_state: FileState,
+    /// The reload pulse around the file dot: `1` right after a reload,
+    /// falling to `0`.
+    pub reload_pulse: f32,
     /// Size, rate and length of the composition, once it is loaded.
     pub pills: Option<[String; 3]>,
     /// The motion-blur preview is on.
@@ -110,6 +115,17 @@ pub(crate) struct ShellModel {
     pub sizes: PanelSizes,
     /// The left panel's header.
     pub left: LeftHeader,
+    /// The transient message over the bottom-right corner, if any.
+    pub toast: Option<(String, ToastTone)>,
+}
+
+/// What a toast reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToastTone {
+    /// An action finished (an import, a restore, a bake summary).
+    Done,
+    /// An action failed; the message says why.
+    Failed,
 }
 
 /// The left panel's header: the Layers / Assets tabs and the tab's tools.
@@ -216,7 +232,7 @@ pub(crate) fn view(model: &ShellModel) -> Element<ShellMsg> {
                 .height(SizeSpec::Resized(model.sizes.timeline))
                 .bg(ColorRole::Surface),
         );
-    Element::column()
+    let shell = Element::column()
         .key("shell")
         .align(Align::Stretch)
         .width(SizeSpec::Fill)
@@ -225,7 +241,38 @@ pub(crate) fn view(model: &ShellModel) -> Element<ShellMsg> {
         // and shows through the canvas slot.
         .child(top_bar(model))
         .child(body)
-        .child(status(model))
+        .child(status(model));
+    // A later layer of the root stack is a window overlay: the host draws it
+    // after its own panels (`GuiSurface::draw_overlays`).
+    let mut root = Element::stack()
+        .key("shell_root")
+        .width(SizeSpec::Fill)
+        .height(SizeSpec::Fill)
+        .child(shell);
+    if let Some(toast) = &model.toast {
+        root = root.child(toast_layer(toast));
+    }
+    root
+}
+
+/// The toast in the bottom-right corner, above the status bar.
+fn toast_layer((message, tone): &(String, ToastTone)) -> Element<ShellMsg> {
+    let status = match tone {
+        ToastTone::Done => Status::Success,
+        ToastTone::Failed => Status::Danger,
+    };
+    Element::column()
+        .key("toast_layer")
+        .width(SizeSpec::Fill)
+        .height(SizeSpec::Fill)
+        .align(Align::End)
+        .justify(guimaker::prelude::Justify::End)
+        .pad(Spacing::S4)
+        .child(toast_stack([Toast::new(message.as_str(), status)], |_| {
+            ShellMsg::DismissToast
+        }))
+        // The status bar's height, so the toast never covers it.
+        .child(Element::row().height(SizeSpec::Token(Spacing::S8)))
 }
 
 /// The left panel: the `GUIMaker` header over the Motioner-painted list.
@@ -434,19 +481,11 @@ fn top_start(model: &ShellModel) -> Element<ShellMsg> {
             TypeRole::Label,
             StateSpec::tone(Tone::Default),
         ));
-    let dot = Element::row()
-        .key("file_state")
-        .width(SizeSpec::Token(Spacing::S2))
-        .height(SizeSpec::Token(Spacing::S2))
-        .radius(Radius::Full)
-        .bg(match model.file_state {
-            FileState::Ok => ColorRole::Success,
-            FileState::Error => ColorRole::Danger,
-        });
+    let dot = file_state_dot(model);
+    // No gap: the dot's cell already leaves the dot a gap's width of room.
     let file = Element::row()
         .key("file")
         .align(Align::Center)
-        .gap(Spacing::S2)
         .min_width(Spacing::S0)
         .child(
             label_text::<ShellMsg>(
@@ -467,6 +506,50 @@ fn top_start(model: &ShellModel) -> Element<ShellMsg> {
         .child(brand)
         .child(Element::divider())
         .child(file)
+}
+
+/// The file's state dot in a fixed cell three dots wide, so the reload halo
+/// grows from the dot to the cell without moving anything around it.
+fn file_state_dot(model: &ShellModel) -> Element<ShellMsg> {
+    let centred = |child: Element<ShellMsg>| {
+        Element::row()
+            .width(SizeSpec::Fill)
+            .height(SizeSpec::Fill)
+            .align(Align::Center)
+            .justify(guimaker::prelude::Justify::Center)
+            .child(child)
+    };
+    let dot = Element::row()
+        .key("file_state")
+        .width(SizeSpec::Token(Spacing::S2))
+        .height(SizeSpec::Token(Spacing::S2))
+        .radius(Radius::Full)
+        .bg(match model.file_state {
+            FileState::Ok => ColorRole::Success,
+            FileState::Error => ColorRole::Danger,
+        });
+    let mut cell = Element::stack()
+        .key("file_state_cell")
+        .width(SizeSpec::Token(Spacing::S6))
+        .height(SizeSpec::Token(Spacing::S6));
+    if model.reload_pulse > 0.0 && model.file_state == FileState::Ok {
+        // The halo starts at the dot (a third of the cell) and grows to the
+        // whole cell as it fades.
+        let pulse = model.reload_pulse.min(1.0);
+        let side = (1.0 + 2.0 * (1.0 - pulse)) / 3.0;
+        cell = cell.child(
+            centred(
+                Element::row()
+                    .key("file_state_halo")
+                    .width(SizeSpec::Fraction(side))
+                    .height(SizeSpec::Fraction(side))
+                    .radius(Radius::Full)
+                    .bg(ColorRole::Success),
+            )
+            .opacity(0.25 * pulse),
+        );
+    }
+    cell.child(centred(dot))
 }
 
 /// A menu-bar button; while `open`, its menu hangs below it as an anchored
@@ -756,6 +839,19 @@ mod tests {
         narrow_layers.sizes.left = 180.0;
         let mut narrow_assets = assets.clone();
         narrow_assets.sizes.left = 180.0;
+        // Halfway through the reload pulse, the halo between dot and cell.
+        let mut pulsing = model();
+        pulsing.reload_pulse = 0.5;
+        // A short success toast and a long failure that wraps.
+        let mut done = model();
+        done.toast = Some(("imported 2 asset(s)".to_owned(), ToastTone::Done));
+        let mut failed = model();
+        failed.toast = Some((
+            "write-through failed: the program changed on disk while the edit was in \
+             flight; reload and try again"
+                .to_owned(),
+            ToastTone::Failed,
+        ));
         for variant in [
             model(),
             recovery,
@@ -764,6 +860,9 @@ mod tests {
             adding,
             narrow_layers,
             narrow_assets,
+            pulsing,
+            done,
+            failed,
         ] {
             for (w, h) in WINDOWS {
                 for scale in SCALES {
@@ -939,6 +1038,76 @@ mod tests {
                 crate::gui::click_at(&view, crate::theme::ui_theme(), (1600.0, 900.0), position);
             assert_eq!(got, vec![ShellMsg::LeftTab(which)], "{which:?}");
         }
+    }
+
+    #[test]
+    fn the_reload_halo_grows_from_the_dot_to_its_cell() {
+        let rect = |pulse: f32, key: &str| {
+            let mut model = model();
+            model.reload_pulse = pulse;
+            let ui = crate::gui::headless(
+                &view(&model),
+                crate::theme::ui_theme(),
+                (1600.0, 900.0),
+                1.0,
+            );
+            ui.tree().find_key(key).map(|id| ui.layout().rect(id))
+        };
+        assert!(rect(0.0, "file_state_halo").is_none(), "no halo at rest");
+        let cell = rect(1.0, "file_state_cell").expect("cell");
+        let dot = rect(1.0, "file_state").expect("dot");
+        let start = rect(1.0, "file_state_halo").expect("halo");
+        assert!(
+            (start.width - dot.width).abs() < 0.5,
+            "{start:?} starts at the dot {dot:?}"
+        );
+        let late = rect(0.01, "file_state_halo").expect("halo");
+        assert!(
+            (late.width - cell.width).abs() < 0.5,
+            "{late:?} ends at the cell {cell:?}"
+        );
+        assert!(
+            (late.x + late.width / 2.0 - (dot.x + dot.width / 2.0)).abs() < 0.5,
+            "the halo stays centred on the dot"
+        );
+    }
+
+    #[test]
+    fn the_toast_sits_above_the_status_bar_and_closes() {
+        let mut model = model();
+        model.toast = Some(("restored the backup".to_owned(), ToastTone::Done));
+        let view = view(&model);
+        let ui = crate::gui::headless(&view, crate::theme::ui_theme(), (1600.0, 900.0), 1.0);
+        let rect = |key: &str| ui.layout().rect(ui.tree().find_key(key).expect(key));
+        let (toast, status) = (rect("toast_stack"), rect("status_bar"));
+        assert!(
+            toast.bottom() <= status.y,
+            "{toast:?} over the status bar {status:?}"
+        );
+        assert!(
+            toast.right() <= status.right(),
+            "{toast:?} inside the window"
+        );
+        // The close button is the only control in the toast.
+        let close = ui
+            .tree()
+            .nodes
+            .iter()
+            .filter(|node| node.interactive)
+            .map(|node| ui.layout().rect(node.id))
+            .find(|r| {
+                r.x >= toast.x
+                    && r.right() <= toast.right()
+                    && r.y >= toast.y
+                    && r.bottom() <= toast.bottom()
+            })
+            .expect("a close button");
+        let position = ferrous_core::glam::Vec2::new(
+            close.x + close.width / 2.0,
+            close.y + close.height / 2.0,
+        );
+        let got = crate::gui::click_at(&view, crate::theme::ui_theme(), (1600.0, 900.0), position);
+        assert_eq!(got, vec![ShellMsg::DismissToast]);
     }
 
     #[test]

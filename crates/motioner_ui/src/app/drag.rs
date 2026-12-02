@@ -424,7 +424,11 @@ impl PreviewApp {
     /// Closes the edit gesture; a write-through failure becomes a toast.
     fn finish_gesture(&mut self) {
         if let Err(error) = self.editor.end_gesture() {
-            self.toast = Some((error.message, Instant::now()));
+            self.toast = Some((
+                error.message,
+                crate::shell::ToastTone::Failed,
+                Instant::now(),
+            ));
         }
     }
 

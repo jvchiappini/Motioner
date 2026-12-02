@@ -74,6 +74,8 @@ const FRAME_BUDGET: Duration = Duration::from_millis(16);
 const TOOLTIP_DELAY: Duration = Duration::from_millis(450);
 /// How long the reload pulse in the top bar lasts.
 const RELOAD_PULSE: Duration = Duration::from_millis(1200);
+/// How long a toast stays.
+const TOAST_TIME: Duration = Duration::from_secs(5);
 /// How long the "Copied" confirmation stays.
 const COPIED_PULSE: Duration = Duration::from_millis(1200);
 
@@ -185,7 +187,7 @@ pub(crate) struct PreviewApp {
     /// Whether the title changed and must be pushed to the window.
     title_dirty: bool,
     /// A transient status-bar message.
-    toast: Option<(String, Instant)>,
+    toast: Option<(String, crate::shell::ToastTone, Instant)>,
     /// The list the left panel shows.
     left_tab: crate::LeftTab,
     /// Project assets shown in the panel.
@@ -687,6 +689,13 @@ impl PreviewApp {
         {
             ctx.redraw_at(now + FRAME_BUDGET);
         }
+        // Wake once when the toast expires, so it leaves without input.
+        if let Some((_, _, at)) = &self.toast {
+            let until = *at + TOAST_TIME;
+            if until > now {
+                ctx.redraw_at(until);
+            }
+        }
         // A frame limit is checked by the next `update`; on-demand mode must
         // ask for that next frame or a `--exit-after-frames 1` run would
         // present once and then sleep forever. While playing, the playback
@@ -766,7 +775,11 @@ impl PreviewApp {
                 self.record_trace(&command.to_text());
                 if matches!(command, Command::Bake(_)) {
                     // "N baked, M left" and any refusal reason.
-                    self.toast = Some((outcome.summary.clone(), Instant::now()));
+                    self.toast = Some((
+                        outcome.summary.clone(),
+                        crate::shell::ToastTone::Done,
+                        Instant::now(),
+                    ));
                 }
                 self.apply_effect(outcome.effect);
                 true
@@ -977,6 +990,9 @@ impl PreviewApp {
             } else {
                 crate::shell::FileState::Error
             },
+            reload_pulse: self.last_reload.map_or(0.0, |at| {
+                1.0 - (at.elapsed().as_secs_f32() / RELOAD_PULSE.as_secs_f32()).min(1.0)
+            }),
             pills,
             motion_blur: self.editor.motion_blur_preview(),
             proxy: self.proxy_status.clone(),
@@ -995,6 +1011,11 @@ impl PreviewApp {
             readout,
             sizes: crate::shell::clamp_sizes(w, h, self.editor.view().sizes),
             left: self.left_header(),
+            toast: self
+                .toast
+                .as_ref()
+                .filter(|(_, _, at)| at.elapsed() < TOAST_TIME)
+                .map(|(message, tone, _)| (message.clone(), *tone)),
         }
     }
 
@@ -1096,6 +1117,7 @@ impl PreviewApp {
             ShellMsg::RemoveUnused => {
                 self.run(&Command::RemoveUnusedAssets);
             }
+            ShellMsg::DismissToast => self.toast = None,
         }
     }
 
