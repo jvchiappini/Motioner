@@ -7,8 +7,8 @@
 // Test bodies declare their own W/H constants after taking the GPU lock.
 #![allow(clippy::items_after_statements)]
 use motioner_core::{
-    BlendMode, Color, Composition, Document, Frame, FrameRate, NodeContent, NodeId, Paint,
-    Property, PropertyValue, Stroke, TextAlign, TextContent, Vec2,
+    BlendMode, BlendSpace, Color, Composition, Document, Frame, FrameRate, NodeContent, NodeId,
+    Paint, Property, PropertyValue, Stroke, TextAlign, TextContent, Vec2,
 };
 use motioner_eval::{Evaluator, RenderPlan};
 use motioner_render::{FrameRenderer, FrameStats, RenderError};
@@ -22,7 +22,14 @@ const BLUE: Color = Color::rgb(0, 0, 255);
 
 fn composition(width: u32, height: u32, background: Color) -> Document {
     let rate = FrameRate::new(60, 1).unwrap();
-    Document::new(Composition::new("Test", width, height, rate, 60, background).unwrap())
+    // These integration tests pin the linear-light formulas of D-0028; the
+    // shipped sRGB default is covered by `blend_space_paths.rs` and the
+    // goldens. Keeping the space explicit makes the expectation unambiguous.
+    Document::new(
+        Composition::new("Test", width, height, rate, 60, background)
+            .unwrap()
+            .with_blend_space(BlendSpace::Linear),
+    )
 }
 
 fn add_rect(document: &mut Document, width: f64, height: f64, radius: f64, paint: Paint) -> NodeId {

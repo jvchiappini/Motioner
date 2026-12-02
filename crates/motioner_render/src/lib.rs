@@ -12,7 +12,7 @@
 //! editor can paint the same plan into the window's `Pure2D` pass. The default
 //! build stays engine-free at the API boundary.
 //!
-//! The renderer is deterministic â€” the only wall-clock value it reports is
+//! The renderer is deterministic: the only wall-clock value it reports is
 //! [`FrameStats::cpu_ms`], which is diagnostic and never drives a decision.
 //!
 //! The coordinate, colour, depth and text contracts are documented in the crate
@@ -1238,7 +1238,7 @@ impl fmt::Display for RenderError {
 impl std::error::Error for RenderError {}
 
 impl FrameRenderer {
-    /// Creates a headless renderer for a `width` Ã— `height` composition.
+    /// Creates a headless renderer for a `width` x `height` composition.
     ///
     /// The engine registers the embedded Roboto font once. Other font families
     /// requested by a document fall back to Roboto (see the crate README).

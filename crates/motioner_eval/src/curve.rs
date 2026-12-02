@@ -86,7 +86,7 @@ fn expo_in_out(t: f64) -> f64 {
 
 /// Solves a CSS cubic-bezier curve at `x` and returns `y`.
 ///
-/// The solver is deterministic: up to eight Newtonâ€“Raphson steps from
+/// The solver is deterministic: up to eight Newton-Raphson steps from
 /// `t = x`, then a fixed-count bisection fallback. There is no time- or
 /// platform-dependent branch. The result satisfies `|x(t) - x| < 1e-7` on the
 /// supported range.

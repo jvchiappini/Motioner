@@ -31,7 +31,7 @@ const GOLDEN_PNG: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../motioner_testkit/golden/hello_f120.png"
 ));
-const GOLDEN_SHA256: &str = "c2173badd7f23933461473c5d682e40fc9fc1dcbd4ebbe10a1c7c1c7de5cf15c";
+const GOLDEN_SHA256: &str = "5fbf12844caa8653dcffd839bc73a2ae3c81e4afacfe95108533843f89ea24d2";
 const MAX_CHANNEL_DIFF: u8 = 2;
 
 struct Frame {
