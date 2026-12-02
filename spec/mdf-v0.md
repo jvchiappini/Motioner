@@ -320,6 +320,21 @@ Ease names: `linear`, `quad_in`, `quad_out`, `quad_in_out`, `cubic_in`,
 the CSS cubic-bezier form; `x1` and `x2` must be in `[0, 1]` and `y` may
 overshoot. `hold` keeps the previous value until the arriving key.
 
+`ease=spring(stiffness, damping, mass=1, velocity=0)` is a closed-form damped
+harmonic spring. `stiffness` and `mass` must be positive and `damping`
+non-negative; `velocity` is the initial velocity in key units. The key's
+duration stays the user's: the response is evaluated over six time constants
+(`6 / (zeta * omega)`, or one period when undamped) and normalised by its value
+at that horizon, so every spring reaches the target exactly at the end of the
+key. An underdamped spring overshoots; critically and overdamped springs do
+not. The curve is deterministic and its samples are pinned bit for bit.
+
+Builtins: `noise(x, y=0, seed=0)` is 2D Perlin gradient noise in
+`-1.0..=1.0`; `fbm(x, y=0, seed=0, octaves=4, lacunarity=2, gain=0.5)` is its
+amplitude-weighted fractal sum (`octaves` clamped to `1..=12`). Both are pure
+`f64` arithmetic over integer hashing, deterministic across platforms, and can
+be used anywhere a number expression is accepted, including keyed values.
+
 `stagger(nodes, property, values, start, step, duration, ease="linear")`
 writes two keys per node: `values` is a list of `(from, to)` pairs (one pair is
 shared), node `i` gets a linear key at `start + i*step` and an eased key at

@@ -611,6 +611,7 @@ fn ease_label(ease: motioner_core::Ease) -> &'static str {
         Ease::ExpoInOut => "Expo in-out",
         Ease::SineInOut => "Sine in-out",
         Ease::Bezier(_) => "Bezier",
+        Ease::Spring(_) => "Spring",
     }
 }
 

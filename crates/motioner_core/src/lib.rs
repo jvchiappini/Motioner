@@ -20,6 +20,7 @@ mod mask;
 mod math;
 mod mesh;
 mod node;
+mod noise;
 mod overrides;
 mod path;
 mod rig_manifest;
@@ -29,7 +30,10 @@ mod time;
 
 pub mod bounds;
 
-pub use animation::{Animatable, AnimatableVec2, Axis, BezierEase, BezierError, Ease, Keyframe};
+pub use animation::{
+    Animatable, AnimatableVec2, Axis, BezierEase, BezierError, Ease, Keyframe, SpringEase,
+    SpringError,
+};
 pub use color::{Color, ColorParseError};
 pub use document::{BlendSpace, Composition, Document, MAX_CANVAS_SIZE};
 pub use edit::{EditCommand, KeyRef, MoveKey};
@@ -49,6 +53,7 @@ pub use node::{
     NodeId, NodeIdentity, Paint, PaintSpec, Property, PropertyValue, Stroke, TextAlign,
     TextAnimator, TextContent, Transform, VideoAsset, VideoContent, VideoResolver,
 };
+pub use noise::{fbm2, noise2};
 pub use overrides::{
     format_number, quote, seconds_of, split_property, value_text, OverrideAction, OverrideEntry,
     OverrideIssue, OverrideSet, OverrideValue, EFFECTS, LOCKED, MASK, NAME, VISIBLE,

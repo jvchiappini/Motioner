@@ -76,6 +76,9 @@ pub(crate) enum Builtin {
     Audio,
     Video,
     Bezier,
+    Spring,
+    Noise,
+    Fbm,
     Stagger,
     Theme,
     UseTheme,
@@ -96,7 +99,7 @@ pub(crate) enum Builtin {
 
 impl Builtin {
     /// Every builtin with its MDF name.
-    pub const ALL: [(Self, &'static str); 45] = [
+    pub const ALL: [(Self, &'static str); 48] = [
         (Self::Range, "range"),
         (Self::Enumerate, "enumerate"),
         (Self::Len, "len"),
@@ -128,6 +131,9 @@ impl Builtin {
         (Self::Audio, "audio"),
         (Self::Video, "video"),
         (Self::Bezier, "bezier"),
+        (Self::Spring, "spring"),
+        (Self::Noise, "noise"),
+        (Self::Fbm, "fbm"),
         (Self::Stagger, "stagger"),
         (Self::Theme, "theme"),
         (Self::UseTheme, "use_theme"),

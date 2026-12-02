@@ -20,6 +20,7 @@ use crate::value::{Builtin, RangeValue, Value};
 /// # Errors
 ///
 /// Returns a type, value or limit error from the builtin.
+#[allow(clippy::too_many_lines)] // one arm per builtin, kept in one match
 pub(crate) fn call(
     builtin: Builtin,
     args: CallArgs,
@@ -84,6 +85,69 @@ pub(crate) fn call(
             let ease = motioner_core::Ease::bezier(x1, y1, x2, y2)
                 .map_err(|error| HostError::value_error(error.to_string()))?;
             Ok(Value::Ease(ease))
+        }
+        Builtin::Spring => {
+            let bound = bind(
+                "spring",
+                &["stiffness", "damping", "mass", "velocity"],
+                2,
+                args,
+            )?;
+            let ease = motioner_core::Ease::spring(
+                bound.number(0)?,
+                bound.number(1)?,
+                bound.number_or(2, 1.0)?,
+                bound.number_or(3, 0.0)?,
+            )
+            .map_err(|error| HostError::value_error(error.to_string()))?;
+            Ok(Value::Ease(ease))
+        }
+        Builtin::Noise => {
+            let bound = bind("noise", &["x", "y", "seed"], 1, args)?;
+            let (x, y, seed) = (
+                bound.number(0)?,
+                bound.number_or(1, 0.0)?,
+                bound.number_or(2, 0.0)?,
+            );
+            if !x.is_finite() || !y.is_finite() || !seed.is_finite() {
+                return Err(HostError::value_error(
+                    "noise(): x, y and seed must be finite",
+                ));
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let seed = seed as u32;
+            Ok(Value::Number(motioner_core::noise2(x, y, seed)))
+        }
+        Builtin::Fbm => {
+            let bound = bind(
+                "fbm",
+                &["x", "y", "seed", "octaves", "lacunarity", "gain"],
+                1,
+                args,
+            )?;
+            let (x, y, seed) = (
+                bound.number(0)?,
+                bound.number_or(1, 0.0)?,
+                bound.number_or(2, 0.0)?,
+            );
+            if !x.is_finite() || !y.is_finite() || !seed.is_finite() {
+                return Err(HostError::value_error(
+                    "fbm(): x, y and seed must be finite",
+                ));
+            }
+            let octaves = bound.integer_in(3, 4, 1, 12)?;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let octaves = octaves as u32;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let seed = seed as u32;
+            Ok(Value::Number(motioner_core::fbm2(
+                x,
+                y,
+                seed,
+                octaves,
+                bound.number_or(4, 2.0)?,
+                bound.number_or(5, 0.5)?,
+            )))
         }
         Builtin::LinearGradient | Builtin::RadialGradient => gradient(builtin, args, budget),
         Builtin::Comp

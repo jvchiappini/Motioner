@@ -36,6 +36,65 @@ pub fn ease(curve: Ease, t: f64) -> f64 {
         Ease::ExpoInOut => expo_in_out(t),
         Ease::SineInOut => (std::f64::consts::PI * t).cos().mul_add(-0.5, 0.5),
         Ease::Bezier(curve) => bezier(curve, t),
+        Ease::Spring(spring) => spring_out(spring.values(), t),
+    }
+}
+
+/// Closed-form damped-spring step response over the key's normalized duration.
+///
+/// `stiffness`/`mass` set the natural frequency, `damping` the damping ratio and
+/// `velocity` the initial velocity (in key units per key). The key duration maps
+/// to six time constants (`6 / (zeta * omega)`), or one period for an undamped
+/// spring; dividing by the response at that horizon makes the curve reach the
+/// target exactly at `t = 1` without changing the shape.
+fn spring_out((stiffness, damping, mass, velocity): (f64, f64, f64, f64), t: f64) -> f64 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let omega = (stiffness / mass).sqrt();
+    if !omega.is_finite() || omega <= 0.0 {
+        return t;
+    }
+    let zeta = damping / (2.0 * (stiffness * mass).sqrt());
+    if !zeta.is_finite() || zeta < 0.0 {
+        return t;
+    }
+    let horizon = if zeta <= 1e-6 {
+        std::f64::consts::TAU / omega
+    } else {
+        6.0 / (zeta * omega)
+    };
+    // A finite horizon keeps every degenerate parameter finite and the curve
+    // evaluable at any frame; the normalization still lands on 1.
+    let horizon = horizon.clamp(0.05, 100.0);
+    let end = spring_step(omega, zeta, horizon, velocity);
+    if end.abs() < 1e-9 {
+        return spring_step(omega, zeta, t * horizon, velocity);
+    }
+    spring_step(omega, zeta, t * horizon, velocity) / end
+}
+
+fn spring_step(omega: f64, zeta: f64, tau: f64, velocity: f64) -> f64 {
+    let a = zeta * omega;
+    if zeta < 1.0 {
+        let wd = omega * (1.0 - zeta * zeta).sqrt();
+        let envelope = (-a * tau).exp();
+        1.0 - envelope * ((wd * tau).cos() + ((a - velocity) / wd) * (wd * tau).sin())
+    } else if (zeta - 1.0).abs() < 1e-6 {
+        let envelope = (-a * tau).exp();
+        1.0 - envelope * (1.0 + (omega - velocity) * tau)
+    } else {
+        let wd = omega * (zeta * zeta - 1.0).sqrt();
+        // e^(-a*tau) * cosh/sinh(wd*tau), written with decaying exponentials so
+        // a long horizon cannot overflow.
+        let slow = (-(a - wd) * tau).exp();
+        let fast = (-(a + wd) * tau).exp();
+        let cosh = 0.5 * (slow + fast);
+        let sinh = 0.5 * (slow - fast);
+        1.0 - (cosh + ((a - velocity) / wd) * sinh)
     }
 }
 
@@ -549,4 +608,34 @@ mod tests {
             Some(motioner_core::Color::rgb(188, 188, 0))
         );
     }
+}
+
+#[test]
+fn spring_is_deterministic_and_reaches_the_target() {
+    let spring = Ease::spring(100.0, 10.0, 1.0, 0.0).expect("valid spring");
+    assert_eq!(ease(spring, 0.0).to_bits(), 0.0f64.to_bits());
+    assert_eq!(ease(spring, 1.0).to_bits(), 1.0f64.to_bits());
+    // Underdamped (zeta = 0.5): the curve visibly overshoots before settling.
+    let peak = (1..200)
+        .map(|i| ease(spring, f64::from(i) / 200.0))
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(peak > 1.0, "underdamped spring must overshoot, peak {peak}");
+    // Critically and overdamped springs never overshoot.
+    let critical = Ease::spring(100.0, 20.0, 1.0, 0.0).expect("valid spring");
+    let over = Ease::spring(100.0, 40.0, 1.0, 0.0).expect("valid spring");
+    for curve in [critical, over] {
+        let peak = (0..=200)
+            .map(|i| ease(curve, f64::from(i) / 200.0))
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(peak <= 1.0 + 1e-9, "no overshoot expected, got {peak}");
+    }
+    // The MDF form round-trips the four parameters exactly.
+    assert_eq!(spring.mdf_literal(), "spring(100, 10, 1, 0)");
+    assert_eq!(spring.name(), "spring");
+    assert!(spring.is_spring());
+    // Bit-pinned samples: a platform or formula change that moves these must
+    // be a deliberate spec bump (T-DSL-0011).
+    assert_eq!(ease(spring, 0.25).to_bits(), 4_607_729_408_191_036_634);
+    assert_eq!(ease(spring, 0.5).to_bits(), 4_607_179_765_900_962_373);
+    assert_eq!(ease(spring, 0.75).to_bits(), 4_607_095_718_719_422_267);
 }

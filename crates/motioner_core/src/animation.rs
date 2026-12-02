@@ -134,6 +134,150 @@ fn dequantise(value: i32) -> f64 {
     f64::from(value) / BEZIER_SCALE
 }
 
+/// A physical spring ease: the closed-form damped harmonic response.
+///
+/// Stored as the bit patterns of four validated `f32` values so [`Ease`]
+/// keeps its honest `Eq`/`Hash` (like [`BezierEase`]).  `stiffness` and
+/// `mass` must be positive, `damping` non-negative and `velocity` finite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SpringEase {
+    stiffness: u32,
+    damping: u32,
+    mass: u32,
+    velocity: u32,
+}
+
+/// Why a spring parameter is invalid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SpringError {
+    /// A component was NaN or infinite.
+    NotFinite {
+        /// The offending component name.
+        what: &'static str,
+    },
+    /// `stiffness` or `mass` was not positive.
+    NotPositive {
+        /// The offending component name.
+        what: &'static str,
+        /// The rejected value.
+        value: f64,
+    },
+    /// `damping` was negative.
+    Negative {
+        /// The offending component name.
+        what: &'static str,
+        /// The rejected value.
+        value: f64,
+    },
+}
+
+impl std::fmt::Display for SpringError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFinite { what } => write!(f, "spring(): {what} must be finite"),
+            Self::NotPositive { what, value } => {
+                write!(f, "spring(): {what} must be positive, got {value}")
+            }
+            Self::Negative { what, value } => {
+                write!(f, "spring(): {what} must be non-negative, got {value}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SpringError {}
+
+impl SpringEase {
+    /// Creates a validated spring.
+    ///
+    /// # Errors
+    ///
+    /// [`SpringError::NotFinite`] for a non-finite component,
+    /// [`SpringError::NotPositive`] for a non-positive `stiffness`/`mass` and
+    /// [`SpringError::Negative`] for a negative `damping`.
+    #[allow(clippy::cast_possible_truncation)] // the value is validated finite first
+    pub fn new(
+        stiffness: f64,
+        damping: f64,
+        mass: f64,
+        velocity: f64,
+    ) -> Result<Self, SpringError> {
+        for (value, what) in [
+            (stiffness, "stiffness"),
+            (damping, "damping"),
+            (mass, "mass"),
+            (velocity, "velocity"),
+        ] {
+            if !value.is_finite() {
+                return Err(SpringError::NotFinite { what });
+            }
+        }
+        if stiffness <= 0.0 {
+            return Err(SpringError::NotPositive {
+                what: "stiffness",
+                value: stiffness,
+            });
+        }
+        if mass <= 0.0 {
+            return Err(SpringError::NotPositive {
+                what: "mass",
+                value: mass,
+            });
+        }
+        if damping < 0.0 {
+            return Err(SpringError::Negative {
+                what: "damping",
+                value: damping,
+            });
+        }
+        let stiffness = stiffness as f32;
+        let damping = damping as f32;
+        let mass = mass as f32;
+        let velocity = velocity as f32;
+        if !stiffness.is_finite() || !damping.is_finite() || !mass.is_finite() {
+            return Err(SpringError::NotFinite {
+                what: "stiffness/damping/mass",
+            });
+        }
+        if stiffness <= 0.0 || mass <= 0.0 {
+            return Err(SpringError::NotPositive {
+                what: "stiffness/mass",
+                value: f64::from(stiffness.min(mass)),
+            });
+        }
+        Ok(Self {
+            stiffness: stiffness.to_bits(),
+            damping: damping.to_bits(),
+            mass: mass.to_bits(),
+            velocity: velocity.to_bits(),
+        })
+    }
+
+    /// The four parameters as `(stiffness, damping, mass, velocity)`.
+    #[must_use]
+    pub fn values(self) -> (f64, f64, f64, f64) {
+        (
+            f64::from(f32::from_bits(self.stiffness)),
+            f64::from(f32::from_bits(self.damping)),
+            f64::from(f32::from_bits(self.mass)),
+            f64::from(f32::from_bits(self.velocity)),
+        )
+    }
+
+    /// The MDF call form, `spring(stiffness, damping, mass, velocity)`.
+    #[must_use]
+    pub fn to_mdf(self) -> String {
+        let (stiffness, damping, mass, velocity) = self.values();
+        format!(
+            "spring({}, {}, {}, {})",
+            crate::overrides::format_number(stiffness),
+            crate::overrides::format_number(damping),
+            crate::overrides::format_number(mass),
+            crate::overrides::format_number(velocity)
+        )
+    }
+}
+
 /// Easing applied to the segment that *arrives* at a keyframe.
 ///
 /// For keys `k0` and `k1`, the interpolation from `k0` to `k1` uses
@@ -171,6 +315,8 @@ pub enum Ease {
     SineInOut,
     /// A CSS `cubic-bezier(x1, y1, x2, y2)` curve.
     Bezier(BezierEase),
+    /// A physical damped-spring curve (T-DSL-0011).
+    Spring(SpringEase),
 }
 
 impl Ease {
@@ -213,21 +359,40 @@ impl Ease {
         BezierEase::new(x1, y1, x2, y2).map(Self::Bezier)
     }
 
-    /// The MDF name of a named ease; `"bezier"` for a curve.
+    /// Builds a spring ease; `mass` defaults to `1` and `velocity` to `0`.
+    ///
+    /// # Errors
+    ///
+    /// The same validation as [`SpringEase::new`].
+    pub fn spring(
+        stiffness: f64,
+        damping: f64,
+        mass: f64,
+        velocity: f64,
+    ) -> Result<Self, SpringError> {
+        SpringEase::new(stiffness, damping, mass, velocity).map(Self::Spring)
+    }
+
+    /// The MDF name of a named ease; `"bezier"`/`"spring"` for a curve.
     #[must_use]
     pub fn name(self) -> &'static str {
-        Self::ALL
-            .iter()
-            .find(|(ease, _)| *ease == self)
-            .map_or("bezier", |(_, name)| name)
+        match self {
+            Self::Bezier(_) => "bezier",
+            Self::Spring(_) => "spring",
+            other => Self::ALL
+                .iter()
+                .find(|(ease, _)| *ease == other)
+                .map_or("linear", |(_, name)| name),
+        }
     }
 
     /// The MDF value form: a quoted-name payload for presets and
-    /// `bezier(...)` for a curve.
+    /// `bezier(...)`/`spring(...)` for a curve.
     #[must_use]
     pub fn mdf_value(self) -> String {
         match self {
             Self::Bezier(curve) => curve.to_mdf(),
+            Self::Spring(spring) => spring.to_mdf(),
             other => other.name().to_owned(),
         }
     }
@@ -237,6 +402,7 @@ impl Ease {
     pub fn mdf_literal(self) -> String {
         match self {
             Self::Bezier(curve) => curve.to_mdf(),
+            Self::Spring(spring) => spring.to_mdf(),
             other => crate::overrides::quote(other.name()),
         }
     }
@@ -245,6 +411,12 @@ impl Ease {
     #[must_use]
     pub const fn is_bezier(self) -> bool {
         matches!(self, Self::Bezier(_))
+    }
+
+    /// Whether this is a spring curve.
+    #[must_use]
+    pub const fn is_spring(self) -> bool {
+        matches!(self, Self::Spring(_))
     }
 }
 

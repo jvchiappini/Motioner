@@ -162,6 +162,29 @@ MDF text content is static, so this is a visible sequence rather than an
 animatable string; `steps` is capped at 60 layers. See the D-0039 addendum
 for the trade-off.
 
+## Springs and noise
+
+`spring(stiffness, damping, mass=1, velocity=0)` is an ease, so every channel
+that takes `ease=` accepts it:
+
+```python
+card.key("pos.x", 0.0, 300)
+card.key("pos.x", 0.6, 900, ease=spring(120, 14))
+```
+
+The closed-form response is normalised so the key's own duration still ends on
+the target; an underdamped spring overshoots on the way. `noise(x, y=0,
+seed=0)` and `fbm(x, y=0, seed=0, octaves=4, lacunarity=2, gain=0.5)` are pure,
+deterministic numbers available in any expression:
+
+```python
+drift = noise(frame / 60, 0.0, 7) * 12
+label.pos = (960 + drift, 540 + fbm(0.2, 0.4, 3) * 8)
+```
+
+`bake` writes a spring back as `spring(...)`, and `noise`/`fbm` values are
+inlined as their sampled numbers like any other expression.
+
 ## Prelude cost
 
 Since prompt 13b the prelude is parsed once per process and its definitions
