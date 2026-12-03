@@ -10,6 +10,7 @@
 //! there is one validated path into the model.
 
 mod animation;
+mod audio_effect;
 mod color;
 mod document;
 mod edit;
@@ -33,6 +34,10 @@ pub mod bounds;
 pub use animation::{
     Animatable, AnimatableVec2, Axis, BezierEase, BezierError, Ease, Keyframe, SpringEase,
     SpringError,
+};
+pub use audio_effect::{
+    AudioEffect, AudioEffectChannel, AudioEffectKind, AudioEffectParam, AudioEffectStack,
+    CompressorEffect, EqEffect, MasterBus, ReverbEffect,
 };
 pub use color::{Color, ColorParseError};
 pub use document::{BlendSpace, Composition, Document, MAX_CANVAS_SIZE, MAX_NODES};

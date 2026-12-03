@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use motioner_core::{Document, NodeContent};
 
+use crate::audio_dsp::AudioMeters;
 use crate::encode::{resolve_program, FfmpegLocation};
 use crate::error::ExportError;
 
@@ -164,8 +165,12 @@ fn pcm_from_bytes(bytes: &[u8]) -> AudioPcm {
 /// The result is pure and sample-exact: the same document, store and range
 /// always produce the same samples. Hidden layers and identities in `muted`
 /// are silent (the editor's mute and solo state).
+///
+/// The mix order is: each clip's dry signal (`in_point`/`out_point`/speed,
+/// gain, equal-power pan and fades), the clip's audio effect stack, the sum of
+/// all clips, then the composition's master bus. A document without effects
+/// produces exactly the dry sum.
 #[must_use]
-#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // sample-accurate audio math
 pub fn mix_document<S: BuildHasher>(
     document: &Document,
     store: &AudioStore,
@@ -173,12 +178,50 @@ pub fn mix_document<S: BuildHasher>(
     count: usize,
     muted: &HashSet<String, S>,
 ) -> Vec<f32> {
+    mix_inner(document, store, from_sample, count, muted, None)
+}
+
+/// Same as [`mix_document`], writing a meter snapshot while it mixes.
+///
+/// The returned samples are identical to [`mix_document`]; the meters are the
+/// only difference. Tracks are indexed in `Document::nodes` order.
+#[must_use]
+pub fn mix_document_metered<S: BuildHasher>(
+    document: &Document,
+    store: &AudioStore,
+    from_sample: u64,
+    count: usize,
+    muted: &HashSet<String, S>,
+    meters: &mut AudioMeters,
+) -> Vec<f32> {
+    mix_inner(document, store, from_sample, count, muted, Some(meters))
+}
+
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // sample-accurate audio math
+#[allow(clippy::too_many_lines)] // the dry path, per-clip effects, sum and master bus stay together
+fn mix_inner<S: BuildHasher>(
+    document: &Document,
+    store: &AudioStore,
+    from_sample: u64,
+    count: usize,
+    muted: &HashSet<String, S>,
+    mut meters: Option<&mut AudioMeters>,
+) -> Vec<f32> {
     let mut out = vec![0.0_f32; count * CHANNELS];
     let rate = document.composition().frame_rate().as_f64();
     if rate <= 0.0 {
+        if let Some(meters) = meters.as_mut() {
+            meters.prepare(document.len());
+        }
         return out;
     }
-    for node in document.nodes() {
+    if let Some(meters) = meters.as_mut() {
+        meters.prepare(document.len());
+    }
+    let master_effects = document.master_audio_effects();
+    let mut scratch = vec![0.0_f32; count * CHANNELS];
+    let mut state: Option<Box<crate::audio_dsp::EffectChainState>> = None;
+    for (track, node) in document.nodes().enumerate() {
         let pan_enabled = matches!(node.content(), NodeContent::Audio(_));
         let (source, start, in_point, out_point, gain, pan, fade_in, fade_out, speed) =
             match node.content() {
@@ -212,6 +255,12 @@ pub fn mix_document<S: BuildHasher>(
         let Some(pcm) = store.get(source) else {
             continue;
         };
+        let effects = match node.content() {
+            NodeContent::Audio(audio) => audio.effects.effects(),
+            NodeContent::Video(video) => video.effects.effects(),
+            _ => continue,
+        };
+        scratch.fill(0.0);
         let start_seconds = start as f64 / rate;
         let source_length = if out_point > in_point {
             out_point - in_point
@@ -254,11 +303,54 @@ pub fn mix_document<S: BuildHasher>(
             let right = angle.sin();
             let amplitude = (gain * fade) as f32;
             let base = frame * CHANNELS;
-            out[index * CHANNELS] += pcm.samples[base] * amplitude * left as f32;
-            out[index * CHANNELS + 1] += pcm.samples[base + 1] * amplitude * right as f32;
+            scratch[index * CHANNELS] += pcm.samples[base] * amplitude * left as f32;
+            scratch[index * CHANNELS + 1] += pcm.samples[base + 1] * amplitude * right as f32;
+        }
+        if !effects.is_empty() {
+            let state =
+                state.get_or_insert_with(|| Box::new(crate::audio_dsp::EffectChainState::new()));
+            crate::audio_dsp::process_chain(effects, rate, from_sample, state, &mut scratch);
+        }
+        if let Some(meters) = meters.as_mut() {
+            meters.write_track(track, &scratch);
+        }
+        for (mixed, clip) in out.iter_mut().zip(&scratch) {
+            *mixed += *clip;
         }
     }
+    if !master_effects.is_empty() {
+        let state =
+            state.get_or_insert_with(|| Box::new(crate::audio_dsp::EffectChainState::new()));
+        crate::audio_dsp::process_chain(master_effects, rate, from_sample, state, &mut out);
+    }
+    if let Some(meters) = meters.as_mut() {
+        meters.write_master(&out);
+    }
     out
+}
+
+/// Converts a composition frame range to a 48 kHz sample range.
+///
+/// `from` is clamped at zero (nothing before the composition exists), `to`
+/// must be at or after `from`, and the result is the interleaved sample count
+/// the mixer expects. Preview, scrub and export all use this one function, so
+/// their ranges cannot drift apart.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn sample_range(from: i64, to: i64, rate: motioner_core::FrameRate) -> (u64, usize) {
+    let numerator = u128::from(rate.numerator());
+    let denominator = u128::from(rate.denominator());
+    let samples_per_frame = u128::from(SAMPLE_RATE) * denominator;
+    let from_sample = if from <= 0 {
+        0
+    } else {
+        u128::try_from(from).unwrap_or(0) * samples_per_frame / numerator
+    };
+    let count = u128::try_from((to - from).max(0)).unwrap_or(0) * samples_per_frame / numerator;
+    (
+        u64::try_from(from_sample).unwrap_or(0),
+        usize::try_from(count).unwrap_or(0),
+    )
 }
 
 /// Writes interleaved stereo `f32` samples as a 16-bit PCM WAV file.

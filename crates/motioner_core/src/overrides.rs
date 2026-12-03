@@ -12,12 +12,14 @@
 use std::fmt::Write as _;
 
 use crate::animation::{Axis, Ease};
+use crate::audio_effect::{AudioEffectChannel, AudioEffectKind};
 use crate::color::Color;
 use crate::document::Document;
 use crate::effect::{EffectChannel, EffectParam, EffectValueInput};
 use crate::math::Vec2;
 use crate::node::{
-    BlendMode, ContentField, ContentValue, Property, PropertyValue, TextAlign, TextAnimator,
+    BlendMode, ContentField, ContentValue, NodeContent, Property, PropertyValue, TextAlign,
+    TextAnimator,
 };
 use crate::path::{LineCap, LineJoin};
 use crate::time::{Frame, FrameRate};
@@ -336,6 +338,17 @@ fn apply_entry(document: &mut Document, entry: &OverrideEntry) -> Result<(), Str
                 document
                     .add_effect_keyframe(node, channel, *frame, value, *ease)
                     .map_err(|error| error.to_string())
+            } else if let Some(channel) = AudioEffectChannel::from_name(&entry.property) {
+                let OverrideValue::Number(number) = value else {
+                    return Err(format!(
+                        "'{}' cannot take {}: expected a number",
+                        entry.property,
+                        describe(value)
+                    ));
+                };
+                document
+                    .add_audio_effect_keyframe(node, channel, *frame, *number, *ease)
+                    .map_err(|error| error.to_string())
             } else if let Some(axis) = axis {
                 let property = vector_property(base, &entry.property)?;
                 let OverrideValue::Number(number) = value else {
@@ -377,6 +390,10 @@ fn apply_entry(document: &mut Document, entry: &OverrideEntry) -> Result<(), Str
             if let Some(channel) = EffectChannel::from_name(&entry.property) {
                 document
                     .remove_effect_keyframe(node, channel, *frame)
+                    .map_err(|error| error.to_string())
+            } else if let Some(channel) = AudioEffectChannel::from_name(&entry.property) {
+                document
+                    .remove_audio_effect_keyframe(node, channel, *frame)
                     .map_err(|error| error.to_string())
             } else if let Some(axis) = axis {
                 let property = vector_property(base, &entry.property)?;
@@ -443,6 +460,17 @@ fn set_value(
         })?;
         return document
             .set_effect(node, channel, value)
+            .map_err(|error| error.to_string());
+    }
+    if let Some(channel) = AudioEffectChannel::from_name(property_name) {
+        let OverrideValue::Number(number) = value else {
+            return Err(format!(
+                "'{property_name}' cannot take {}: expected a number",
+                describe(value)
+            ));
+        };
+        return document
+            .set_audio_effect(node, channel, *number)
             .map_err(|error| error.to_string());
     }
     if property_name == EFFECTS {
@@ -533,17 +561,40 @@ fn apply_text_animators(
 }
 
 /// Rebuilds a node's effect stack from a comma-separated list of kind names.
+///
+/// Audio and video nodes carry audio effects; every other node carries the
+/// visual stack.  The override text is the same (`effects`), so the editor and
+/// bake do not need a second property.
 fn apply_effect_stack(
     document: &mut Document,
     node: crate::node::NodeId,
     list: &str,
 ) -> Result<(), String> {
-    let mut kinds = Vec::new();
-    for name in list
+    let audio = matches!(
+        document.node(node).map(crate::node::Node::content),
+        Some(NodeContent::Audio(_) | NodeContent::Video(_))
+    );
+    let names: Vec<&str> = list
         .split(',')
         .map(str::trim)
         .filter(|name| !name.is_empty())
-    {
+        .collect();
+    if audio {
+        let mut kinds = Vec::with_capacity(names.len());
+        for name in names {
+            let kind = AudioEffectKind::from_name(name)
+                .ok_or_else(|| format!("unknown audio effect kind {name:?}"))?;
+            if kinds.contains(&kind) {
+                return Err(format!("audio effect kind {name:?} appears twice"));
+            }
+            kinds.push(kind);
+        }
+        return document
+            .set_audio_effect_stack(node, &kinds)
+            .map_err(|error| error.to_string());
+    }
+    let mut kinds = Vec::with_capacity(names.len());
+    for name in names {
         let kind = crate::EffectKind::from_name(name)
             .ok_or_else(|| format!("unknown effect kind {name:?}"))?;
         if kinds.contains(&kind) {
@@ -1232,5 +1283,66 @@ mod tests {
             OverrideAction::Set(OverrideValue::Text("cutout:coverage:false".to_owned())),
         ));
         assert_eq!(bad_mode.apply(&mut doc).len(), 1);
+    }
+
+    #[test]
+    fn audio_effect_overrides_use_the_same_effects_property() {
+        let mut doc = document();
+        let music = doc
+            .add_node_with_identity(
+                NodeContent::Audio(crate::node::AudioContent::new("tone.wav", 0)),
+                crate::node::NodeIdentity::explicit("music").unwrap(),
+            )
+            .unwrap();
+        let mut set = OverrideSet::new();
+        set.insert(OverrideEntry::new(
+            "music",
+            EFFECTS,
+            OverrideAction::Set(OverrideValue::Text("eq,reverb".to_owned())),
+        ));
+        set.insert(OverrideEntry::new(
+            "music",
+            "eq.low_gain",
+            OverrideAction::Set(OverrideValue::Number(6.0)),
+        ));
+        set.insert(OverrideEntry::new(
+            "music",
+            "reverb.wet",
+            OverrideAction::Key {
+                frame: 10,
+                value: OverrideValue::Number(0.5),
+                ease: Ease::Linear,
+            },
+        ));
+        assert!(set.apply(&mut doc).is_empty());
+        let kinds: Vec<_> = doc
+            .audio_effects(music)
+            .unwrap()
+            .iter()
+            .map(crate::AudioEffect::kind)
+            .collect();
+        assert_eq!(kinds, [AudioEffectKind::Eq, AudioEffectKind::Reverb]);
+        let eq = doc
+            .audio_effects(music)
+            .unwrap()
+            .iter()
+            .find(|effect| effect.kind() == AudioEffectKind::Eq)
+            .unwrap();
+        let low_gain = eq.channel_ref(crate::AudioEffectParam::LowGain).unwrap();
+        assert!((low_gain.value() - 6.0).abs() < 1e-9);
+        let reverb = doc
+            .audio_effects(music)
+            .unwrap()
+            .iter()
+            .find(|effect| effect.kind() == AudioEffectKind::Reverb)
+            .unwrap();
+        assert_eq!(
+            reverb
+                .channel_ref(crate::AudioEffectParam::Wet)
+                .unwrap()
+                .keys()
+                .len(),
+            1
+        );
     }
 }

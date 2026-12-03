@@ -11,6 +11,7 @@
 
 mod assets;
 mod audio;
+mod audio_dsp;
 mod backups;
 mod dates;
 mod encode;
@@ -31,7 +32,11 @@ pub use assets::{
     AssetError, ImportOutcome, ProjectImages,
 };
 pub use audio::{
-    decode_to_cache, mix_document, write_wav_i16, AudioPcm, AudioStore, CHANNELS, SAMPLE_RATE,
+    decode_to_cache, mix_document, mix_document_metered, sample_range, write_wav_i16, AudioPcm,
+    AudioStore, CHANNELS, SAMPLE_RATE,
+};
+pub use audio_dsp::{
+    process_chain, AudioMeters, EffectChainState, TrackMeters, BLOCK_SIZE, DENORMAL_FLOOR,
 };
 pub use backups::{BackupError, BackupInfo, BackupPolicy, STALE_LOCK};
 pub use dates::{full_local_date, relative_time};

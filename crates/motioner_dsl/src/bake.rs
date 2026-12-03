@@ -22,9 +22,9 @@
 use std::collections::BTreeMap;
 
 use motioner_core::{
-    format_number, quote, seconds_of, value_text, CharValue, Document, EditCommand, EffectChannel,
-    EffectParam, FrameRate, NodeId, OverrideAction, OverrideEntry, OverrideSet, OverrideValue,
-    Property, TextAnimator, LOCKED, NAME,
+    format_number, quote, seconds_of, value_text, AudioEffectChannel, CharValue, Document,
+    EditCommand, EffectChannel, EffectParam, FrameRate, NodeContent, NodeId, OverrideAction,
+    OverrideEntry, OverrideSet, OverrideValue, Property, TextAnimator, LOCKED, NAME,
 };
 
 use crate::code_edit::CodeEdit;
@@ -233,6 +233,7 @@ fn fully_baked(overrides: &OverrideSet, entries_baked: &[bool]) -> Vec<String> {
 }
 
 /// Folds one override into the generated block (D-0022 behaviour).
+#[allow(clippy::too_many_lines)] // one arm per override kind, kept together
 fn bake_entry(
     document: &Document,
     bindings: &[(String, NodeId)],
@@ -264,7 +265,16 @@ fn bake_entry(
                 let OverrideValue::Text(list) = value else {
                     return Err("'effects' expects a list of effect kinds".to_owned());
                 };
-                return Ok(format!("{variable}.effect_stack({})", quote(list)));
+                let audio = matches!(
+                    document.node(node).map(motioner_core::Node::content),
+                    Some(NodeContent::Audio(_) | NodeContent::Video(_))
+                );
+                let method = if audio {
+                    "audio_effect_stack"
+                } else {
+                    "effect_stack"
+                };
+                return Ok(format!("{variable}.{method}({})", quote(list)));
             }
             if entry.property == motioner_core::MASK {
                 let OverrideValue::Text(text) = value else {
@@ -281,6 +291,9 @@ fn bake_entry(
             if let Some(channel) = EffectChannel::from_name(&entry.property) {
                 return effect_set_statement(document, node, variable, channel, value);
             }
+            if let Some(channel) = AudioEffectChannel::from_name(&entry.property) {
+                return audio_effect_set_statement(variable, channel, value);
+            }
             Ok(format!(
                 "{variable}.{} = {}",
                 entry.property,
@@ -293,6 +306,7 @@ fn bake_entry(
                 && !motioner_core::ContentField::from_name(base)
                     .is_some_and(motioner_core::ContentField::is_animatable)
                 && EffectChannel::from_name(&entry.property).is_none()
+                && AudioEffectChannel::from_name(&entry.property).is_none()
             {
                 return Err(format!(
                     "'{}' is not an animatable transform property, content field or effect parameter",
@@ -460,6 +474,23 @@ fn effect_set_statement(
     Ok(format!(
         "{variable}.effect({kind}, {}={value})",
         channel.param.name()
+    ))
+}
+
+/// `var.audio_effect("kind", param=value)` for an audio effect override.
+fn audio_effect_set_statement(
+    variable: &str,
+    channel: AudioEffectChannel,
+    value: &OverrideValue,
+) -> Result<String, String> {
+    let OverrideValue::Number(number) = value else {
+        return Err(format!("'{}' expects a number", channel.name()));
+    };
+    Ok(format!(
+        "{variable}.audio_effect({}, {}={})",
+        quote(channel.kind.name()),
+        channel.param.name(),
+        format_number(*number)
     ))
 }
 
@@ -1226,5 +1257,23 @@ mod tests {
             crate::plan::semantics(&actual),
             crate::plan::semantics(&before)
         );
+    }
+
+    #[test]
+    fn audio_effect_overrides_write_audio_effect_calls() {
+        let channel = motioner_core::AudioEffectChannel::from_name("compressor.threshold")
+            .expect("known audio channel");
+        let statement = audio_effect_set_statement("music", channel, &OverrideValue::Number(-12.0))
+            .expect("a number is accepted");
+        assert_eq!(
+            statement,
+            "music.audio_effect(\"compressor\", threshold=-12)"
+        );
+        assert!(audio_effect_set_statement(
+            "music",
+            channel,
+            &OverrideValue::Text("loud".to_owned()),
+        )
+        .is_err());
     }
 }

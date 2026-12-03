@@ -48,8 +48,8 @@ use motioner_core::{Document, NodeContent};
 use motioner_dsl::Limits;
 
 use motioner_io::{
-    decode_frame, decode_to_cache, mix_document, write_png, write_wav_i16, AssetKind, AudioStore,
-    ExportError, FfmpegLocation, Mp4Encoder, Project, ProjectImages, ProjectOptions,
+    decode_frame, decode_to_cache, mix_document, sample_range, write_png, write_wav_i16, AssetKind,
+    AudioStore, ExportError, FfmpegLocation, Mp4Encoder, Project, ProjectImages, ProjectOptions,
     ProjectSettings, VideoSettings, SAMPLE_RATE,
 };
 use motioner_render::{CpuTextMetrics, FontSet, ImageData, ImageSet};
@@ -1899,14 +1899,7 @@ fn write_mix_wav(
     path: &Path,
 ) -> std::result::Result<(), Failure> {
     let rate = document.composition().frame_rate();
-    let numerator = u64::from(rate.numerator());
-    let denominator = u64::from(rate.denominator());
-    let samples_per_frame = u128::from(SAMPLE_RATE) * u128::from(denominator);
-    let from_sample = u128::try_from(from).unwrap_or(0) * samples_per_frame / u128::from(numerator);
-    let count = u128::try_from(to - from).unwrap_or(0) * samples_per_frame / u128::from(numerator);
-    let count = usize::try_from(count)
-        .map_err(|_| Failure::Error(anyhow!("the requested audio range is too long")))?;
-    let from_sample = u64::try_from(from_sample).unwrap_or(0);
+    let (from_sample, count) = sample_range(from, to, rate);
     let samples = mix_document(
         document,
         store,

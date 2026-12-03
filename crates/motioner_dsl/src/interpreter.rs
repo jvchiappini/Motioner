@@ -1027,6 +1027,9 @@ impl Interpreter<'_> {
                 | Builtin::Grid
                 | Builtin::Stack
                 | Builtin::CompSize
+                | Builtin::MasterEffect
+                | Builtin::MasterEffectStack
+                | Builtin::MasterKey
                 | Builtin::Rig),
             ) => self.scene.call(builtin, call_args, &site, self.metrics),
             Value::Builtin(builtin) => builtins::call(

@@ -185,6 +185,37 @@ label.pos = (960 + drift, 540 + fbm(0.2, 0.4, 3) * 8)
 `bake` writes a spring back as `spring(...)`, and `noise`/`fbm` values are
 inlined as their sampled numbers like any other expression.
 
+## Audio effects
+
+Audio and video layers take an ordered effect stack with at most one of each
+kind. `audio_effect` is idempotent, and every parameter is a keyable channel
+named `<kind>.<param>`:
+
+```python
+music = audio("music.wav", fade_in=0.5)
+music.audio_effect("eq", low_gain=4, high_freq=8000)
+music.audio_effect("compressor", threshold=-18, ratio=3, attack=8)
+music.audio_effect("reverb", wet=0.2, room_size=0.6, pre_delay=30)
+music.audio_effect_stack("eq,compressor,reverb")
+music.key("reverb.wet", 2.0, 0.45)
+```
+
+The composition master bus is a second stack, driven by three builtins:
+
+```python
+master_effect("compressor", threshold=-16, ratio=2.5)
+master_key("compressor.threshold", 3.0, -20)
+master_effect_stack("eq,compressor")
+```
+
+Ranges are validated when writing: EQ gains `-24..24` dB with frequencies
+`20..1000`, `100..12000` and `1000..20000` Hz; compressor `threshold`
+`-60..0` dB, `ratio 1..20`, `attack 0.1..200` ms, `release 10..2000` ms,
+`makeup -24..24` dB, `knee 0..24` dB; reverb `room_size`, `damping` and `wet`
+in `0..1`, `pre_delay 0..250` ms. The mixer is deterministic and applies each
+clip's stack before summing and the master bus once after the sum; a document
+without effects mixes exactly as before. See D-0068.
+
 ## Prelude cost
 
 Since prompt 13b the prelude is parsed once per process and its definitions

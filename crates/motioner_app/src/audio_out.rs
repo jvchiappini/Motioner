@@ -11,7 +11,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
 use motioner_core::{Document, NodeContent};
 use motioner_io::{
-    decode_to_cache, mix_document, AssetKind, AudioStore, FfmpegLocation, Project, SAMPLE_RATE,
+    decode_to_cache, mix_document, mix_document_metered, AssetKind, AudioMeters, AudioStore,
+    FfmpegLocation, Project, SAMPLE_RATE,
 };
 
 /// A running stereo stream and its shared cursor.
@@ -279,39 +280,62 @@ pub fn mix_for(
     muted: &[String],
     grain: bool,
 ) -> Vec<f32> {
+    let (from_sample, count) = range_for(document, from_frame, grain);
+    let (store, muted) = decode_for(project, document, muted);
+    let _span = motioner_ui::startup::span("motioner: audio mix");
+    mix_document(document, &store, from_sample, count, &muted)
+}
+
+/// Same as [`mix_for`], writing a non-allocating meter snapshot while it mixes.
+///
+/// The samples are identical to [`mix_for`]; tracks are indexed in
+/// `Document::nodes` order and the master meter follows the composition master
+/// bus.
+#[must_use]
+#[allow(dead_code)] // the mixer panel that polls the meters is the frontend session's
+pub fn mix_for_metered(
+    project: &Project,
+    document: &Document,
+    from_frame: i64,
+    muted: &[String],
+    grain: bool,
+    meters: &mut AudioMeters,
+) -> Vec<f32> {
+    let (from_sample, count) = range_for(document, from_frame, grain);
+    let (store, muted) = decode_for(project, document, muted);
+    let _span = motioner_ui::startup::span("motioner: audio mix");
+    mix_document_metered(document, &store, from_sample, count, &muted, meters)
+}
+
+/// The sample range of a preview start or a 60 ms scrub grain.
+fn range_for(document: &Document, from_frame: i64, grain: bool) -> (u64, usize) {
     let rate = document.composition().frame_rate();
-    let numerator = u128::from(rate.numerator());
-    let denominator = u128::from(rate.denominator());
-    let samples_per_frame = u128::from(SAMPLE_RATE) * denominator;
-    let from_sample = if from_frame <= 0 {
-        0
-    } else {
-        u128::try_from(from_frame).unwrap_or(0) * samples_per_frame / numerator
-    };
     let to = if grain {
         from_frame.saturating_add(1)
     } else {
         document.composition().duration()
     };
-    let mut count =
-        u128::try_from((to - from_frame).max(0)).unwrap_or(0) * samples_per_frame / numerator;
-    if grain {
-        count = (u128::from(SAMPLE_RATE) * 60) / 1000; // 60 ms grain
-    }
-    let count = usize::try_from(count).unwrap_or(0);
+    let (from_sample, count) = motioner_io::sample_range(from_frame, to, rate);
+    let count = if grain {
+        (SAMPLE_RATE as usize * 60) / 1000 // 60 ms grain
+    } else {
+        count
+    };
+    (from_sample, count)
+}
+
+/// Decodes the audio store and collects the muted identities.
+fn decode_for(
+    project: &Project,
+    document: &Document,
+    muted: &[String],
+) -> (AudioStore, HashSet<String>) {
     let store = {
         let _span = motioner_ui::startup::span("motioner: audio decode");
         store_for(project, document)
     };
     let muted: HashSet<String> = muted.iter().cloned().collect();
-    let _span = motioner_ui::startup::span("motioner: audio mix");
-    mix_document(
-        document,
-        &store,
-        u64::try_from(from_sample).unwrap_or(0),
-        count,
-        &muted,
-    )
+    (store, muted)
 }
 
 /// The player cursor the device callback advances.
@@ -447,6 +471,42 @@ mod tests {
         playback.fill(&mut data, 2);
         assert_eq!(playback.cursor, 2);
         assert!(data.iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn the_preview_range_matches_the_documented_sample_window() {
+        use motioner_core::{Color, Composition, FrameRate};
+        let composition = Composition::new(
+            "T",
+            10,
+            10,
+            FrameRate::new(60, 1).expect("frame rate"),
+            120,
+            Color::BLACK,
+        )
+        .expect("composition");
+        let document = Document::new(composition);
+        assert_eq!(range_for(&document, 0, false), (0, 96_000));
+        assert_eq!(range_for(&document, 60, false), (48_000, 48_000));
+        assert_eq!(range_for(&document, 60, true), (48_000, 2_880));
+    }
+
+    #[test]
+    fn the_preview_range_uses_the_shared_sample_range() {
+        use motioner_core::{Color, Composition, FrameRate};
+        let rate = FrameRate::new(60, 1).expect("frame rate");
+        let composition =
+            Composition::new("T", 10, 10, rate, 120, Color::BLACK).expect("composition");
+        let document = Document::new(composition);
+        // Export uses `motioner_io::sample_range` directly; preview must agree.
+        assert_eq!(
+            range_for(&document, 0, false),
+            motioner_io::sample_range(0, 120, rate)
+        );
+        assert_eq!(
+            range_for(&document, 60, false),
+            motioner_io::sample_range(60, 120, rate)
+        );
     }
 
     #[test]

@@ -3,6 +3,9 @@
 use std::collections::HashMap;
 
 use crate::animation::{Animatable, AnimatableVec2, Axis, Ease, Keyframe};
+use crate::audio_effect::{
+    AudioEffect, AudioEffectChannel, AudioEffectKind, AudioEffectStack, MasterBus,
+};
 use crate::bounds;
 use crate::color::Color;
 use crate::effect::{Effect, EffectChannel, EffectChannelMut, EffectKind, EffectValueInput};
@@ -76,6 +79,7 @@ pub struct Composition {
     shutter: f64,
     samples: u32,
     blend_space: BlendSpace,
+    master_bus: MasterBus,
 }
 
 impl Composition {
@@ -112,6 +116,7 @@ impl Composition {
             shutter: 180.0,
             samples: 8,
             blend_space: BlendSpace::Srgb,
+            master_bus: MasterBus::new(),
         })
     }
 
@@ -205,6 +210,17 @@ impl Composition {
     #[must_use]
     pub fn background(&self) -> Color {
         self.background
+    }
+
+    /// The master audio bus applied after the clip sum (D-0068).
+    #[must_use]
+    pub fn master_bus(&self) -> &MasterBus {
+        &self.master_bus
+    }
+
+    /// Mutable access to the master audio bus, for the document API.
+    pub(crate) fn master_bus_mut(&mut self) -> &mut MasterBus {
+        &mut self.master_bus
     }
 }
 
@@ -1229,6 +1245,275 @@ impl Document {
         self.node(id).ok_or(CoreError::UnknownNode(id))
     }
 
+    /// The audio effect stack of an audio or video node, when it has one.
+    #[must_use]
+    pub fn audio_effects(&self, id: NodeId) -> Option<&[AudioEffect]> {
+        match self.node(id)?.content() {
+            NodeContent::Audio(audio) => Some(audio.effects.effects()),
+            NodeContent::Video(video) => Some(video.effects.effects()),
+            _ => None,
+        }
+    }
+
+    /// Adds an audio effect of `kind` with default parameters at the top of
+    /// the node's audio stack (D-0068).
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::UnknownNode`], [`CoreError::InvalidContentValue`] when the
+    /// node is not an audio or video clip, and [`CoreError::DuplicateEffect`]
+    /// when the kind is already present.
+    pub fn add_audio_effect(&mut self, id: NodeId, kind: AudioEffectKind) -> Result<(), CoreError> {
+        self.push_audio_effect(id, AudioEffect::new(kind))
+    }
+
+    /// Adds a prepared audio effect at the top of the node's audio stack.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Document::add_audio_effect`].
+    pub fn push_audio_effect(&mut self, id: NodeId, effect: AudioEffect) -> Result<(), CoreError> {
+        self.audio_stack_mut(id)?.push(effect)
+    }
+
+    /// Replaces the node's audio stack with `kinds`, preserving the parameters
+    /// of effects that stay.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::UnknownNode`], [`CoreError::InvalidContentValue`] for a
+    /// non-audio node and [`CoreError::DuplicateEffect`] when `kinds` repeats a
+    /// kind.
+    pub fn set_audio_effect_stack(
+        &mut self,
+        id: NodeId,
+        kinds: &[AudioEffectKind],
+    ) -> Result<(), CoreError> {
+        self.audio_stack_mut(id)?.set_kinds(kinds)
+    }
+
+    /// Removes the node's audio effect of `kind`.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::UnknownNode`], [`CoreError::InvalidContentValue`] for a
+    /// non-audio node and [`CoreError::MissingEffect`] when the kind is absent.
+    pub fn remove_audio_effect(
+        &mut self,
+        id: NodeId,
+        kind: AudioEffectKind,
+    ) -> Result<(), CoreError> {
+        self.audio_stack_mut(id)?.remove(kind).map(|_| ())
+    }
+
+    /// Moves the node's audio effect of `kind` to `index`.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::UnknownNode`], [`CoreError::InvalidContentValue`] for a
+    /// non-audio node, [`CoreError::MissingEffect`] when the kind is absent and
+    /// [`CoreError::InvalidEffectOrder`] for an out-of-range index.
+    pub fn move_audio_effect(
+        &mut self,
+        id: NodeId,
+        kind: AudioEffectKind,
+        index: usize,
+    ) -> Result<(), CoreError> {
+        self.audio_stack_mut(id)?.move_to(kind, index)
+    }
+
+    /// Sets the static value of a node's audio effect parameter.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::UnknownNode`], [`CoreError::InvalidContentValue`] for a
+    /// non-audio node, an unknown or out-of-range value, and
+    /// [`CoreError::MissingEffect`] when the effect is absent.
+    pub fn set_audio_effect(
+        &mut self,
+        id: NodeId,
+        channel: AudioEffectChannel,
+        value: f64,
+    ) -> Result<(), CoreError> {
+        let stack = self.audio_stack_mut(id)?;
+        write_audio_effect_value(stack, channel, value, Write::Static)
+    }
+
+    /// Adds (or replaces) a keyframe on a node's audio effect parameter.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Document::set_audio_effect`], plus
+    /// [`CoreError::FrameOutOfRange`] when `frame` is outside the allowed range.
+    pub fn add_audio_effect_keyframe(
+        &mut self,
+        id: NodeId,
+        channel: AudioEffectChannel,
+        frame: Frame,
+        value: f64,
+        ease: Ease,
+    ) -> Result<(), CoreError> {
+        if !frame_within_bounds(frame) {
+            return Err(CoreError::FrameOutOfRange { frame });
+        }
+        let stack = self.audio_stack_mut(id)?;
+        write_audio_effect_value(stack, channel, value, Write::Key(frame, ease))
+    }
+
+    /// Removes a node's audio effect keyframe at `frame`, if any.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::UnknownNode`], [`CoreError::InvalidContentValue`] for a
+    /// non-audio node, [`CoreError::MissingEffect`] and
+    /// [`CoreError::FrameOutOfRange`].
+    pub fn remove_audio_effect_keyframe(
+        &mut self,
+        id: NodeId,
+        channel: AudioEffectChannel,
+        frame: Frame,
+    ) -> Result<(), CoreError> {
+        if !frame_within_bounds(frame) {
+            return Err(CoreError::FrameOutOfRange { frame });
+        }
+        let stack = self.audio_stack_mut(id)?;
+        remove_audio_effect_key_from(stack, channel, frame)
+    }
+
+    fn audio_stack_mut(&mut self, id: NodeId) -> Result<&mut AudioEffectStack, CoreError> {
+        self.require(id)?;
+        match &mut self.nodes[id.index()].content {
+            NodeContent::Audio(audio) => Ok(&mut audio.effects),
+            NodeContent::Video(video) => Ok(&mut video.effects),
+            _ => Err(CoreError::InvalidContentValue {
+                field: "audio_effect".to_owned(),
+                reason: "only audio and video nodes have an audio effect stack",
+            }),
+        }
+    }
+
+    /// The composition's master audio effects, bottom to top (D-0068).
+    #[must_use]
+    pub fn master_audio_effects(&self) -> &[AudioEffect] {
+        self.composition.master_bus().effects()
+    }
+
+    /// Adds a master audio effect of `kind` with default parameters.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::DuplicateEffect`] when the master already has that kind.
+    pub fn add_master_audio_effect(&mut self, kind: AudioEffectKind) -> Result<(), CoreError> {
+        self.push_master_audio_effect(AudioEffect::new(kind))
+    }
+
+    /// Adds a prepared master audio effect at the top of the bus.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Document::add_master_audio_effect`].
+    pub fn push_master_audio_effect(&mut self, effect: AudioEffect) -> Result<(), CoreError> {
+        self.composition.master_bus_mut().stack_mut().push(effect)
+    }
+
+    /// Replaces the master stack with `kinds`, preserving parameters of the
+    /// effects that stay.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::DuplicateEffect`] when `kinds` repeats a kind.
+    pub fn set_master_audio_effect_stack(
+        &mut self,
+        kinds: &[AudioEffectKind],
+    ) -> Result<(), CoreError> {
+        self.composition
+            .master_bus_mut()
+            .stack_mut()
+            .set_kinds(kinds)
+    }
+
+    /// Removes a master audio effect.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::MissingEffect`] when the kind is absent.
+    pub fn remove_master_audio_effect(&mut self, kind: AudioEffectKind) -> Result<(), CoreError> {
+        self.composition
+            .master_bus_mut()
+            .stack_mut()
+            .remove(kind)
+            .map(|_| ())
+    }
+
+    /// Moves a master audio effect of `kind` to `index`.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::MissingEffect`] when the kind is absent and
+    /// [`CoreError::InvalidEffectOrder`] for an out-of-range index.
+    pub fn move_master_audio_effect(
+        &mut self,
+        kind: AudioEffectKind,
+        index: usize,
+    ) -> Result<(), CoreError> {
+        self.composition
+            .master_bus_mut()
+            .stack_mut()
+            .move_to(kind, index)
+    }
+
+    /// Sets the static value of a master audio effect parameter.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::InvalidContentValue`] for an unknown or out-of-range value
+    /// and [`CoreError::MissingEffect`] when the effect is absent.
+    pub fn set_master_audio_effect(
+        &mut self,
+        channel: AudioEffectChannel,
+        value: f64,
+    ) -> Result<(), CoreError> {
+        let stack = self.composition.master_bus_mut().stack_mut();
+        write_audio_effect_value(stack, channel, value, Write::Static)
+    }
+
+    /// Adds (or replaces) a keyframe on a master audio effect parameter.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Document::set_master_audio_effect`], plus
+    /// [`CoreError::FrameOutOfRange`].
+    pub fn add_master_audio_effect_keyframe(
+        &mut self,
+        channel: AudioEffectChannel,
+        frame: Frame,
+        value: f64,
+        ease: Ease,
+    ) -> Result<(), CoreError> {
+        if !frame_within_bounds(frame) {
+            return Err(CoreError::FrameOutOfRange { frame });
+        }
+        let stack = self.composition.master_bus_mut().stack_mut();
+        write_audio_effect_value(stack, channel, value, Write::Key(frame, ease))
+    }
+
+    /// Removes a master audio effect keyframe at `frame`, if any.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreError::MissingEffect`] and [`CoreError::FrameOutOfRange`].
+    pub fn remove_master_audio_effect_keyframe(
+        &mut self,
+        channel: AudioEffectChannel,
+        frame: Frame,
+    ) -> Result<(), CoreError> {
+        if !frame_within_bounds(frame) {
+            return Err(CoreError::FrameOutOfRange { frame });
+        }
+        let stack = self.composition.master_bus_mut().stack_mut();
+        remove_audio_effect_key_from(stack, channel, frame)
+    }
+
     fn index_identity(&mut self, id: NodeId) {
         let key = self.nodes[id.index()].identity.as_str().to_owned();
         self.identities.insert(key, id);
@@ -1951,6 +2236,68 @@ fn check_effect_value(channel: EffectChannel, value: EffectValueInput) -> Result
         (EffectParam::Color, _) => Err(invalid("expected a colour")),
         _ => Err(invalid("expected a number")),
     }
+}
+
+/// Validates one audio effect parameter write.
+fn check_audio_effect_value(channel: AudioEffectChannel, value: f64) -> Result<(), CoreError> {
+    let invalid = |reason: &'static str| CoreError::InvalidContentValue {
+        field: channel.name(),
+        reason,
+    };
+    if !value.is_finite() {
+        return Err(invalid("must be a finite number"));
+    }
+    let (low, high) = channel.param.range();
+    if !(low..=high).contains(&value) {
+        return Err(invalid("is out of range"));
+    }
+    Ok(())
+}
+
+/// Writes one audio effect parameter from a static value or a keyframe.
+fn write_audio_effect_value(
+    stack: &mut AudioEffectStack,
+    channel: AudioEffectChannel,
+    value: f64,
+    write: Write,
+) -> Result<(), CoreError> {
+    check_audio_effect_value(channel, value)?;
+    let Some(effect) = stack.get_mut(channel.kind) else {
+        return Err(CoreError::MissingEffect {
+            kind: channel.kind.name(),
+        });
+    };
+    let Some(target) = effect.channel_mut(channel.param) else {
+        return Err(CoreError::InvalidContentValue {
+            field: channel.name(),
+            reason: "not a parameter of this audio effect",
+        });
+    };
+    match write {
+        Write::Static => target.set_value(value),
+        Write::Key(frame, ease) => target.insert_key(Keyframe { frame, value, ease }),
+    }
+    Ok(())
+}
+
+fn remove_audio_effect_key_from(
+    stack: &mut AudioEffectStack,
+    channel: AudioEffectChannel,
+    frame: Frame,
+) -> Result<(), CoreError> {
+    let Some(effect) = stack.get_mut(channel.kind) else {
+        return Err(CoreError::MissingEffect {
+            kind: channel.kind.name(),
+        });
+    };
+    let Some(target) = effect.channel_mut(channel.param) else {
+        return Err(CoreError::InvalidContentValue {
+            field: channel.name(),
+            reason: "not a parameter of this audio effect",
+        });
+    };
+    target.remove_key(frame);
+    Ok(())
 }
 
 fn check_number(field: ContentField, value: f64, positive: bool) -> Result<(), CoreError> {

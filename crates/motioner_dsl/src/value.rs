@@ -95,11 +95,17 @@ pub(crate) enum Builtin {
     Use,
     /// `rig(symbol, ...)`: build a rig component (D-0052).
     Rig,
+    /// `master_effect(kind, **params)`: add or update a master audio effect.
+    MasterEffect,
+    /// `master_effect_stack("eq,reverb")`: rebuild the master audio stack.
+    MasterEffectStack,
+    /// `master_key("<kind>.<param>", t, v)`: key a master audio parameter.
+    MasterKey,
 }
 
 impl Builtin {
     /// Every builtin with its MDF name.
-    pub const ALL: [(Self, &'static str); 48] = [
+    pub const ALL: [(Self, &'static str); 51] = [
         (Self::Range, "range"),
         (Self::Enumerate, "enumerate"),
         (Self::Len, "len"),
@@ -148,6 +154,9 @@ impl Builtin {
         (Self::CompSize, "comp_size"),
         (Self::Use, "use"),
         (Self::Rig, "rig"),
+        (Self::MasterEffect, "master_effect"),
+        (Self::MasterEffectStack, "master_effect_stack"),
+        (Self::MasterKey, "master_key"),
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -173,6 +182,8 @@ pub(crate) enum NodeMethod {
     Id,
     Effect,
     EffectStack,
+    AudioEffect,
+    AudioEffectStack,
     Mask,
     AnimateChars,
     ClearChars,
@@ -215,6 +226,8 @@ impl NodeMethod {
             "id" => Some(Self::Id),
             "effect" => Some(Self::Effect),
             "effect_stack" => Some(Self::EffectStack),
+            "audio_effect" => Some(Self::AudioEffect),
+            "audio_effect_stack" => Some(Self::AudioEffectStack),
             "mask" => Some(Self::Mask),
             "animate_chars" => Some(Self::AnimateChars),
             "clear_chars" => Some(Self::ClearChars),
@@ -258,6 +271,8 @@ impl NodeMethod {
             Self::Id => "id",
             Self::Effect => "effect",
             Self::EffectStack => "effect_stack",
+            Self::AudioEffect => "audio_effect",
+            Self::AudioEffectStack => "audio_effect_stack",
             Self::Mask => "mask",
             Self::AnimateChars => "animate_chars",
             Self::ClearChars => "clear_chars",

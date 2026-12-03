@@ -154,7 +154,10 @@ Common node members:
   with `color` as the gradient.
 - `clip_in`, `clip_out`, `time_remap`.
 - Methods: `add(*nodes)`, `remove()`, `key(property, time, value, ease="linear")`,
-  `ease(name)`, `effect(kind, **params)`, `mask(source, mode="alpha", invert=False)`.
+  `ease(name)`, `effect(kind, **params)`, `audio_effect(kind, **params)`,
+  `effect_stack("...")`, `audio_effect_stack("...")`, `mask(source, mode="alpha",
+  invert=False)`; `master_effect(...)`, `master_effect_stack("...")` and
+  `master_key(...)` act on the composition master bus.
 
 `audio()` plays a project asset; it never draws pixels. `start` is the first
 composition frame, `in_point`/`out_point` are seconds inside the source
@@ -197,7 +200,7 @@ document without `blend_space` renders in `srgb`. See D-0065.
 ### 7.1 Paths
 
 `path()` takes a list of points. A point is `(x, y)` for a corner, or
-`(x, y, in_dx, in_dy, out_dx, out_dy)` when it has BÃ©zier handles; the
+`(x, y, in_dx, in_dy, out_dx, out_dy)` when it has Bezier handles; the
 handles are offsets relative to the point and a zero handle makes that side
 a straight line. The first and last point connect straight when `closed`.
 `polygon` starts at -90 degrees (a triangle points up), `star` takes the
@@ -229,7 +232,7 @@ edge. Gradient geometry is authored in the node's local pixels: moving,
 rotating or scaling the node transforms the ramp with it. For a radial
 gradient the centre and the local `+x` edge point are transformed separately
 and the world radius is the length of that difference, so the last stop lands
-exactly on `radius Ã— scale` even when the node is off-centre. Under a
+exactly on `radius * scale` even when the node is off-centre. Under a
 non-uniform scale the engine pass draws a circle and follows the x-axis scale.
 
 The stop offset and colour are ordinary content channels:
@@ -248,7 +251,7 @@ per channel when `blend_space="linear"`, display-referred sRGB by default,
 alpha included. A pixel exactly at a stop offset shows the authored
 sRGB byte. Setting a solid colour replaces the gradient; setting
 `fill="none"` clears it. `cap` and `join` stay discrete, and a gradient
-itself is not keyed as one value â€” key its stops instead.
+itself is not keyed as one value - key its stops instead.
 
 ### 7.3 Effects
 
@@ -277,6 +280,42 @@ channel named `<kind>.<param>` (`offset` adds `.x`/`.y`), so
 `key("drop_shadow.blur", 1.0, 20)`, overrides and the editor's stopwatches work
 on it without special cases. Colours are `#RRGGBB[AA]`; radii are non-negative
 pixels; `opacity` is `0..1`, `intensity` is added light. See D-0032.
+
+### 7.3.1 Audio effects (D-0068)
+
+`node.audio_effect(kind, **params)` adds an audio effect to an audio or video
+node's ordered stack and updates its parameters; it is idempotent like
+`effect`. `node.audio_effect_stack("eq,reverb")` rebuilds the stack. A node
+holds at most one audio effect of each kind and calls apply in order.
+
+| kind | parameters (range) |
+|---|---|
+| `eq` | `low_gain` (-24..24 dB), `low_freq` (20..1000 Hz), `mid_gain` (-24..24 dB), `mid_freq` (100..12000 Hz), `mid_q` (0.1..10), `high_gain` (-24..24 dB), `high_freq` (1000..20000 Hz) |
+| `compressor` | `threshold` (-60..0 dB), `ratio` (1..20), `attack` (0.1..200 ms), `release` (10..2000 ms), `makeup` (-24..24 dB), `knee` (0..24 dB) |
+| `reverb` | `room_size` (0..1), `damping` (0..1), `wet` (0..1), `pre_delay` (0..250 ms) |
+
+Every parameter is an animatable channel named `<kind>.<param>`:
+`key("eq.low_gain", 1.0, 6)`, `key("compressor.threshold", 2.0, -12)` and
+`key("reverb.wet", 3.0, 0.4)` key them. Audio channels never collide with
+visual effects: `eq`, `compressor` and `reverb` are not visual kinds.
+
+The composition has one master bus. `master_effect(kind, **params)` adds or
+updates a master effect, `master_effect_stack("...")` rebuilds it, and
+`master_key("<kind>.<param>", time, value)` keys it:
+
+```
+music.audio_effect("eq", low_gain=4, high_freq=8000)
+music.audio_effect("reverb", wet=0.25, room_size=0.6)
+music.key("reverb.wet", 2.0, 0.5)
+master_effect("compressor", threshold=-16, ratio=3)
+master_effect_stack("eq,compressor")
+master_key("compressor.threshold", 3.0, -20)
+```
+
+The mixer processes each clip's dry signal, then its audio stack, sums the
+clips and runs the master bus once. Parameters are sampled once per 64-sample
+automation block and filter/envelope state is continuous within one mix call.
+Without effects the mix is exactly the dry sum. See D-0068.
 
 ### 7.4 Masks
 
@@ -342,7 +381,7 @@ shared), node `i` gets a linear key at `start + i*step` and an eased key at
 `start + i*step + duration`.
 
 `node.wiggle(property, seed, frequency, amplitude, start, end)` writes one
-`sine_in_out` key per `1/frequency` seconds with value `base Â± amplitude`
+`sine_in_out` key per `1/frequency` seconds with value `base +/- amplitude`
 from a deterministic SplitMix64 stream.
 
 ### 7.5 Text layout, measurement and per-character animation (D-0034)
@@ -497,8 +536,8 @@ Constraints run in declaration order after deformers:
 - `m.distance(part, source, distance=...)`;
 - `m.spring(part, target="property", stiffness=0.4, damping=0.2, mass=1)`.
 
-The per-frame order is properties/machine â†’ drivers â†’ deformers â†’
-constraints â†’ draw. Deformers and constraint targets are deterministic
+The per-frame order is properties/machine -> drivers -> deformers ->
+constraints -> draw. Deformers and constraint targets are deterministic
 bakes; spring state is replayed from frame zero (D-0059, D-0060).
 
 Constraints also accept bones. Prefix a part name with `bone:` in `aim`,
@@ -578,7 +617,9 @@ Content fields are animatable channels with no axes (D-0028): `width`,
 `trim_start`, `trim_end`, `trim_offset`, `dash`, `dash_offset` (path),
 `geometry` (path points, source keys only), `size`, `color`, `tracking`,
 `line_height` (text), `width`, `height`
-(image) and every gradient stop offset/colour plus every effect parameter.
+(image) and every gradient stop offset/colour plus every effect parameter and
+every audio effect parameter (`eq.low_gain`, `compressor.threshold`,
+`reverb.wet`, ...).
 `key("fill", t, value)`, `override_key("id", "fill", t, value)` and
 `override_unkey("id", "fill", t)` work exactly like transform channels.
 Colours are interpolated in linear-light sRGB; an optional colour keyed to
@@ -800,7 +841,7 @@ for i in range(5):
 
 1. Namespaced module globals and explicit export lists.
 2. Override *statements inside a program* (overrides live in the separate
-   `<name>.overrides.motion` file described in Â§9 and D-0022; that subset is
+   `<name>.overrides.motion` file described in section 9 and D-0022; that subset is
    implemented) and override diagnostics for animated content
    properties, and the cross-file project folder.
 3. `while` loops.

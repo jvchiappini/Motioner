@@ -174,6 +174,9 @@ pub(crate) fn call(
         | Builtin::Grid
         | Builtin::Stack
         | Builtin::CompSize
+        | Builtin::MasterEffect
+        | Builtin::MasterEffectStack
+        | Builtin::MasterKey
         | Builtin::Use
         | Builtin::Rig => Err(HostError::type_error(format!(
             "{}() is a scene constructor",

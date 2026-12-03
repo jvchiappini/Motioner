@@ -1338,6 +1338,8 @@ pub struct AudioContent {
     pub fade_in: f64,
     /// Fade-out length in seconds.
     pub fade_out: f64,
+    /// Ordered audio effect stack applied to this clip (D-0068).
+    pub effects: crate::audio_effect::AudioEffectStack,
 }
 
 impl AudioContent {
@@ -1353,6 +1355,7 @@ impl AudioContent {
             start,
             fade_in: 0.0,
             fade_out: 0.0,
+            effects: crate::audio_effect::AudioEffectStack::new(),
         }
     }
 }
@@ -1401,6 +1404,8 @@ pub struct VideoContent {
     pub fit: ImageFit,
     /// Fixed-topology deformation grid (D-0061).
     pub mesh: crate::mesh::Mesh,
+    /// Ordered audio effect stack applied to this clip's audio (D-0068).
+    pub effects: crate::audio_effect::AudioEffectStack,
 }
 
 impl VideoContent {
@@ -1419,6 +1424,7 @@ impl VideoContent {
             height: Animatable::new(0.0),
             fit: ImageFit::Contain,
             mesh: crate::mesh::Mesh::quad(),
+            effects: crate::audio_effect::AudioEffectStack::new(),
         }
     }
 

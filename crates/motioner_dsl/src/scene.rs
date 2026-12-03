@@ -8,12 +8,12 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use motioner_core::{
-    AudioContent, BlendMode, CharOrder, CharProperty, CharValue, Color, Composition,
-    ContentChannel, ContentField, ContentValue, CoreError, Document, Ease, Effect, EffectChannel,
-    EffectKind, EffectParam, EffectValueInput, FrameRate, Gradient, ImageContent, ImageFit,
-    LineCap, LineJoin, MaskMode, NodeContent, NodeId, NodeIdentity, Paint, PathGeometry, PathPoint,
-    Property, PropertyValue, Stroke, TextAlign, TextAnimator, TextContent, Vec2, VideoContent,
-    MAX_CANVAS_SIZE,
+    AudioContent, AudioEffectChannel, AudioEffectKind, AudioEffectParam, BlendMode, CharOrder,
+    CharProperty, CharValue, Color, Composition, ContentChannel, ContentField, ContentValue,
+    CoreError, Document, Ease, Effect, EffectChannel, EffectKind, EffectParam, EffectValueInput,
+    FrameRate, Gradient, ImageContent, ImageFit, LineCap, LineJoin, MaskMode, NodeContent, NodeId,
+    NodeIdentity, Paint, PathGeometry, PathPoint, Property, PropertyValue, Stroke, TextAlign,
+    TextAnimator, TextContent, Vec2, VideoContent, MAX_CANVAS_SIZE,
 };
 
 use crate::diagnostic::{ErrorCategory, Span};
@@ -30,11 +30,35 @@ use crate::value::{Builtin, NodeMethod, Value};
 use motioner_core::{TextBounds, TextMetrics, TextRequest};
 use std::collections::HashMap;
 
+/// One supplied audio effect parameter: name, value and where it came from.
+type AudioParamBinding = (AudioEffectParam, f64, ValueSource);
+
 /// NTSC-style frame rates written as decimals, mapped to exact rationals.
 const NTSC_RATES: [(f64, u32); 3] = [(23.976, 24_000), (29.97, 30_000), (59.94, 60_000)];
 
 /// Highest integer frame rate accepted by `comp()`.
 const MAX_FPS: i64 = 1000;
+
+/// Audio effect parameter names, in `AudioEffectParam::ALL` order.
+const AUDIO_EFFECT_PARAM_NAMES: [&str; 17] = [
+    "low_gain",
+    "low_freq",
+    "mid_gain",
+    "mid_freq",
+    "mid_q",
+    "high_gain",
+    "high_freq",
+    "threshold",
+    "ratio",
+    "attack",
+    "release",
+    "makeup",
+    "knee",
+    "room_size",
+    "damping",
+    "wet",
+    "pre_delay",
+];
 
 /// Where a call that creates nodes came from (D-0022 provenance).
 ///
@@ -210,6 +234,9 @@ impl Scene {
             Builtin::Grid => self.grid_layout(args, metrics),
             Builtin::Stack => self.stack_layout(args, metrics),
             Builtin::CompSize => self.comp_size(args),
+            Builtin::MasterEffect => self.master_effect(args),
+            Builtin::MasterEffectStack => self.master_effect_stack(args),
+            Builtin::MasterKey => self.master_key(args),
             Builtin::Rig => self.rig_component(args, site),
             Builtin::Stagger => self.stagger(args, site),
             Builtin::Group => {
@@ -1861,6 +1888,8 @@ impl Scene {
             NodeMethod::Id => self.assign_id(id, args),
             NodeMethod::Effect => self.effect(id, args, site),
             NodeMethod::EffectStack => self.effect_stack(id, args),
+            NodeMethod::AudioEffect => self.audio_effect(id, args, site),
+            NodeMethod::AudioEffectStack => self.audio_effect_stack(id, args),
             NodeMethod::Mask => self.mask(id, args),
             NodeMethod::AnimateChars => self.animate_chars(id, args, site),
             NodeMethod::ClearChars => self.clear_chars(id),
@@ -2428,6 +2457,170 @@ impl Scene {
         Ok(())
     }
 
+    /// `node.audio_effect(kind, **params)`: adds the audio effect if absent and
+    /// writes the parameters that were supplied (D-0068).
+    ///
+    /// Idempotent like [`Scene::effect`]; parameters are animatable channels
+    /// addressed as `<kind>.<param>`. Supported arguments:
+    /// `eq` takes `low_gain`, `low_freq`, `mid_gain`, `mid_freq`, `mid_q`,
+    /// `high_gain` and `high_freq`; `compressor` takes `threshold`, `ratio`,
+    /// `attack`, `release`, `makeup` and `knee`; `reverb` takes `room_size`,
+    /// `damping`, `wet` and `pre_delay`.
+    fn audio_effect(&mut self, id: NodeId, args: CallArgs, site: &WriteSite) -> HostResult<Value> {
+        let (kind, supplied) = Self::audio_effect_args("audio_effect", args)?;
+        if self.document()?.node(id).is_none() {
+            return Err(HostError::value_error(format!("unknown node {id}")));
+        }
+        let exists = audio_has_effect(self.document()?.node(id), kind);
+        if !exists {
+            self.document_mut()?
+                .add_audio_effect(id, kind)
+                .map_err(|error| core_error(&error))?;
+        }
+        for (param, value, source) in supplied {
+            let channel = AudioEffectChannel { kind, param };
+            self.write_audio_effect_param(id, channel, value, source, site)?;
+        }
+        Ok(Value::Node(id))
+    }
+
+    /// `node.audio_effect_stack("eq,compressor,reverb")`: rebuilds the node's
+    /// audio stack in that order.
+    fn audio_effect_stack(&mut self, id: NodeId, args: CallArgs) -> HostResult<Value> {
+        let bound = bind("audio_effect_stack", &["kinds"], 1, args)?;
+        let kinds = parse_audio_kinds(&bound.string_or(0, "")?, "audio_effect_stack")?;
+        self.document_mut()?
+            .set_audio_effect_stack(id, &kinds)
+            .map_err(|error| core_error(&error))?;
+        Ok(Value::Node(id))
+    }
+
+    fn write_audio_effect_param(
+        &mut self,
+        id: NodeId,
+        channel: AudioEffectChannel,
+        value: f64,
+        source: ValueSource,
+        site: &WriteSite,
+    ) -> HostResult<()> {
+        self.document_mut()?
+            .set_audio_effect(id, channel, value)
+            .map_err(|error| core_error(&error))?;
+        self.record(id, &channel.name(), Some(source), site);
+        Ok(())
+    }
+
+    /// `master_effect(kind, **params)`: adds a master bus audio effect if
+    /// absent and writes the supplied parameters.
+    fn master_effect(&mut self, args: CallArgs) -> HostResult<Value> {
+        let (kind, supplied) = Self::audio_effect_args("master_effect", args)?;
+        let exists = self
+            .document()?
+            .master_audio_effects()
+            .iter()
+            .any(|effect| effect.is_kind(kind));
+        if !exists {
+            self.document_mut()?
+                .add_master_audio_effect(kind)
+                .map_err(|error| core_error(&error))?;
+        }
+        for (param, value, _) in supplied {
+            let channel = AudioEffectChannel { kind, param };
+            self.document_mut()?
+                .set_master_audio_effect(channel, value)
+                .map_err(|error| core_error(&error))?;
+        }
+        Ok(Value::None)
+    }
+
+    /// `master_effect_stack("eq,reverb")`: rebuilds the master audio stack.
+    fn master_effect_stack(&mut self, args: CallArgs) -> HostResult<Value> {
+        let bound = bind("master_effect_stack", &["kinds"], 1, args)?;
+        let kinds = parse_audio_kinds(&bound.string_or(0, "")?, "master_effect_stack")?;
+        self.document_mut()?
+            .set_master_audio_effect_stack(&kinds)
+            .map_err(|error| core_error(&error))?;
+        Ok(Value::None)
+    }
+
+    /// `master_key("<kind>.<param>", time, value)`: keys a master parameter.
+    fn master_key(&mut self, args: CallArgs) -> HostResult<Value> {
+        let bound = bind(
+            "master_key",
+            &["property", "time", "value", "ease"],
+            3,
+            args,
+        )?;
+        let property_name = bound.string_or(0, "")?;
+        let channel = AudioEffectChannel::from_name(&property_name).ok_or_else(|| {
+            HostError::value_error(format!(
+                "master_key(): unknown audio parameter {property_name:?}; expected \
+                 <kind>.<param> with kind eq, compressor or reverb"
+            ))
+        })?;
+        let time = bound.number(1)?;
+        if !time.is_finite() {
+            return Err(HostError::value_error(
+                "master_key(): 'time' must be a finite number of seconds",
+            ));
+        }
+        let value = bound.number(2)?;
+        let timing = self.key_timing(&bound, time)?;
+        let has = self
+            .document()?
+            .master_audio_effects()
+            .iter()
+            .any(|effect| effect.is_kind(channel.kind));
+        if !has {
+            return Err(HostError::value_error(format!(
+                "master_key(): '{property_name}' needs a '{}' master effect",
+                channel.kind.name()
+            )));
+        }
+        self.document_mut()?
+            .add_master_audio_effect_keyframe(channel, timing.frame, value, timing.ease)
+            .map_err(|error| core_error(&error))?;
+        Ok(Value::None)
+    }
+
+    /// Binds the audio effect arguments shared by `audio_effect` and
+    /// `master_effect`.
+    fn audio_effect_args(
+        function: &str,
+        args: CallArgs,
+    ) -> HostResult<(AudioEffectKind, Vec<AudioParamBinding>)> {
+        let mut params: [&str; 18] = [""; 18];
+        params[0] = "kind";
+        params[1..].copy_from_slice(&AUDIO_EFFECT_PARAM_NAMES);
+        let bound = bind(function, &params, 1, args)?;
+        let kind_name = bound.string_or(0, "")?;
+        let kind = AudioEffectKind::from_name(&kind_name).ok_or_else(|| {
+            HostError::new(
+                ErrorCategory::Unsupported,
+                format!(
+                    "unknown audio effect kind {kind_name:?}; expected eq, compressor or reverb"
+                ),
+            )
+        })?;
+        let mut supplied = Vec::new();
+        for (position, param) in AudioEffectParam::ALL.iter().enumerate() {
+            let slot = position + 1;
+            let Some(argument) = bound.argument(slot) else {
+                continue;
+            };
+            if !kind.accepts(*param) {
+                return Err(HostError::type_error(format!(
+                    "{}(): '{}' does not take '{}'",
+                    function,
+                    kind.name(),
+                    param.name()
+                )));
+            }
+            supplied.push((*param, bound.number(slot)?, value_source(argument)));
+        }
+        Ok((kind, supplied))
+    }
+
     /// Gives a node an explicit identity: `node.id("name")`.
     fn assign_id(&mut self, id: NodeId, args: CallArgs) -> HostResult<Value> {
         let bound = bind("id", &["name"], 1, args)?;
@@ -2442,6 +2635,9 @@ impl Scene {
     fn key(&mut self, id: NodeId, args: CallArgs, site: &WriteSite) -> HostResult<Value> {
         let bound = bind("key", &["property", "time", "value", "ease"], 3, args)?;
         let property_name = bound.string_or(0, "")?;
+        if let Some(channel) = AudioEffectChannel::from_name(&property_name) {
+            return self.key_audio_effect(id, channel, &property_name, &bound, site);
+        }
         if let Some(channel) = EffectChannel::from_name(&property_name) {
             return self.key_effect(id, channel, &property_name, &bound, site);
         }
@@ -2617,6 +2813,42 @@ impl Scene {
         Ok(Value::None)
     }
 
+    /// `node.key("eq.low_gain", time, value)` on an audio effect parameter.
+    fn key_audio_effect(
+        &mut self,
+        id: NodeId,
+        channel: AudioEffectChannel,
+        property_name: &str,
+        bound: &Bound<'_>,
+        site: &WriteSite,
+    ) -> HostResult<Value> {
+        let time = bound.number(1)?;
+        if !time.is_finite() {
+            return Err(HostError::value_error(
+                "key(): 'time' must be a finite number of seconds",
+            ));
+        }
+        let value = bound.number(2)?;
+        let timing = self.key_timing(bound, time)?;
+        if !audio_has_effect(self.document()?.node(id), channel.kind) {
+            return Err(HostError::value_error(format!(
+                "key(): '{property_name}' needs a '{}' audio effect on this audio or video layer",
+                channel.kind.name()
+            )));
+        }
+        self.document_mut()?
+            .add_audio_effect_keyframe(id, channel, timing.frame, value, timing.ease)
+            .map_err(|error| core_error(&error))?;
+        self.record_key(
+            id,
+            property_name,
+            &timing,
+            bound.argument(2).map(value_source),
+            site,
+        );
+        Ok(Value::None)
+    }
+
     fn key_timing(&self, bound: &Bound<'_>, time: f64) -> HostResult<KeyTiming> {
         let ease = match bound.get(3) {
             None | Some(Value::None) => Ease::Linear,
@@ -2707,6 +2939,38 @@ impl Scene {
         }
         Ok(Value::None)
     }
+}
+
+/// Whether an audio or video node already carries `kind`.
+fn audio_has_effect(node: Option<&motioner_core::Node>, kind: AudioEffectKind) -> bool {
+    match node.map(motioner_core::Node::content) {
+        Some(NodeContent::Audio(audio)) => audio.effects.contains(kind),
+        Some(NodeContent::Video(video)) => video.effects.contains(kind),
+        _ => false,
+    }
+}
+
+/// Parses a comma-separated audio effect stack such as `"eq,reverb"`.
+fn parse_audio_kinds(list: &str, function: &str) -> HostResult<Vec<AudioEffectKind>> {
+    let mut kinds = Vec::new();
+    for name in list
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        let kind = AudioEffectKind::from_name(name).ok_or_else(|| {
+            HostError::value_error(format!(
+                "{function}(): unknown audio effect kind {name:?}; expected eq, compressor or reverb"
+            ))
+        })?;
+        if kinds.contains(&kind) {
+            return Err(HostError::value_error(format!(
+                "{function}(): {name:?} appears twice"
+            )));
+        }
+        kinds.push(kind);
+    }
+    Ok(kinds)
 }
 
 /// The origin of a written argument, with its syntax classification.
