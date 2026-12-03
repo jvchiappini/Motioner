@@ -18,6 +18,8 @@ use crate::time::{frame_within_bounds, Frame, FrameRate};
 
 /// Largest accepted canvas side in pixels.
 pub const MAX_CANVAS_SIZE: u32 = 8192;
+/// Largest node count a document accepts (mirrors the DSL `max_nodes`).
+pub const MAX_NODES: usize = 1_000_000;
 
 /// The space in which a composition blends and interpolates colour (D-0065).
 ///
@@ -496,6 +498,9 @@ impl Document {
         content: NodeContent,
         identity: NodeIdentity,
     ) -> Result<NodeId, CoreError> {
+        if self.nodes.len() >= MAX_NODES {
+            return Err(CoreError::TooManyNodes);
+        }
         if let Some(field) = content.invalid_field() {
             return Err(CoreError::InvalidGeometry { field });
         }

@@ -128,11 +128,16 @@ impl<'s> Lexer<'s> {
     fn indentation(&mut self) -> Result<(), Diagnostic> {
         let mark = self.mark();
         let mut width = 0u32;
+        let mut saw_tab = false;
         while let Some(c) = self.peek(0) {
             match c {
                 ' ' => width += 1,
+                // A tab on a blank or comment-only line is harmless; keep
+                // scanning so the line can be accepted. A tab before real
+                // code still fails below.
                 '\t' => {
-                    return Err(self.error(self.mark(), "tabs are not allowed; indent with spaces"))
+                    saw_tab = true;
+                    width += 1;
                 }
                 _ => break,
             }
@@ -140,6 +145,9 @@ impl<'s> Lexer<'s> {
         }
         if matches!(self.peek(0), None | Some('\n' | '\r' | '#')) {
             return Ok(()); // Blank or comment-only line.
+        }
+        if saw_tab {
+            return Err(self.error(mark, "tabs are not allowed; indent with spaces"));
         }
         let current = self.indents.last().copied().unwrap_or(0);
         if width > current {
@@ -184,7 +192,10 @@ impl<'s> Lexer<'s> {
                     self.bump();
                 }
             }
-            '0'..='9' => self.number(mark)?,
+            '0'..='9' => self.number(mark, false)?,
+            '.' if self.peek(1).is_some_and(|c| c.is_ascii_digit()) => {
+                self.number(mark, true)?;
+            }
             '"' | '\'' => self.string(mark, false)?,
             c if c == '_' || c.is_ascii_alphabetic() => self.word(mark)?,
             _ => self.operator(mark)?,
@@ -192,10 +203,20 @@ impl<'s> Lexer<'s> {
         Ok(())
     }
 
-    fn number(&mut self, mark: Mark) -> Result<(), Diagnostic> {
-        self.digits();
-        let mut is_float = false;
-        if self.peek(0) == Some('.') && self.peek(1).is_some_and(|c| c.is_ascii_digit()) {
+    fn number(&mut self, mark: Mark, leading_dot: bool) -> Result<(), Diagnostic> {
+        let mut is_float = leading_dot;
+        if leading_dot {
+            self.bump();
+            self.digits();
+        } else {
+            self.digits();
+        }
+        if !leading_dot
+            && self.peek(0) == Some('.')
+            && !self
+                .peek(1)
+                .is_some_and(|c| c == '_' || c.is_ascii_alphabetic())
+        {
             is_float = true;
             self.bump();
             self.digits();
@@ -212,7 +233,16 @@ impl<'s> Lexer<'s> {
         }
         let text = &self.source[mark.byte..self.byte_offset()];
         let value = if is_float {
-            text.parse::<f64>().ok().filter(|v| v.is_finite())
+            // Rust rejects `.5` and `1.`; the language accepts both, so add
+            // the implicit zero before parsing.
+            let mut normalized = text.to_owned();
+            if normalized.starts_with('.') {
+                normalized.insert(0, '0');
+            }
+            if normalized.ends_with('.') {
+                normalized.push('0');
+            }
+            normalized.parse::<f64>().ok().filter(|v| v.is_finite())
         } else {
             // Integers above 2^53 cannot be represented exactly; reject
             // them rather than silently rounding.

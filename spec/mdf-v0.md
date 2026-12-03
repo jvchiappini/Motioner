@@ -80,7 +80,7 @@ there is no separate integer division rule: `/` always produces a float,
 - `if condition:` / `elif` / `else`.
 - `for name in iterable:` over lists, ranges, strings and dicts (keys in
   stable insertion order). A comma-separated target unpacks a pair:
-  `for i, name in enumerate(names):`.
+  `for i, name in enumerate(names):`. The iterable is evaluated once and the loop walks a snapshot, so appending to a list inside the loop does not extend it.
 - `while condition:`.
 - `break`, `continue`, `pass`.
 - `use("path")` returns a module handle (see section 10).
@@ -143,7 +143,8 @@ Common node members:
 - `parent`, `children`, `name`, `id`, `enabled`.
 - `pos`, `scale`, `rotation`, `anchor`, `opacity`, `blend` (`"normal"`,
   `"add"`, `"multiply"`, `"screen"`, `"overlay"`, `"darken"`, `"lighten"`;
-  D-0031).
+  D-0031). A written `opacity` outside `0..=1` is rejected; evaluation
+  clamps eased overshoot back into `0..=1`.
 - Content fields: `width`, `height`, `radius`, `fill`, `stroke`,
   `stroke_width` (rect/circle/path); `trim_start`, `trim_end`,
   `trim_offset`, `dash`, `dash_offset`, `cap`, `join` (path); `text`,
@@ -196,7 +197,7 @@ document without `blend_space` renders in `srgb`. See D-0065.
 ### 7.1 Paths
 
 `path()` takes a list of points. A point is `(x, y)` for a corner, or
-`(x, y, in_dx, in_dy, out_dx, out_dy)` when it has Bézier handles; the
+`(x, y, in_dx, in_dy, out_dx, out_dy)` when it has BÃ©zier handles; the
 handles are offsets relative to the point and a zero handle makes that side
 a straight line. The first and last point connect straight when `closed`.
 `polygon` starts at -90 degrees (a triangle points up), `star` takes the
@@ -228,7 +229,7 @@ edge. Gradient geometry is authored in the node's local pixels: moving,
 rotating or scaling the node transforms the ramp with it. For a radial
 gradient the centre and the local `+x` edge point are transformed separately
 and the world radius is the length of that difference, so the last stop lands
-exactly on `radius × scale` even when the node is off-centre. Under a
+exactly on `radius Ã— scale` even when the node is off-centre. Under a
 non-uniform scale the engine pass draws a circle and follows the x-axis scale.
 
 The stop offset and colour are ordinary content channels:
@@ -247,7 +248,7 @@ per channel when `blend_space="linear"`, display-referred sRGB by default,
 alpha included. A pixel exactly at a stop offset shows the authored
 sRGB byte. Setting a solid colour replaces the gradient; setting
 `fill="none"` clears it. `cap` and `join` stay discrete, and a gradient
-itself is not keyed as one value — key its stops instead.
+itself is not keyed as one value â€” key its stops instead.
 
 ### 7.3 Effects
 
@@ -341,7 +342,7 @@ shared), node `i` gets a linear key at `start + i*step` and an eased key at
 `start + i*step + duration`.
 
 `node.wiggle(property, seed, frequency, amplitude, start, end)` writes one
-`sine_in_out` key per `1/frequency` seconds with value `base ± amplitude`
+`sine_in_out` key per `1/frequency` seconds with value `base Â± amplitude`
 from a deterministic SplitMix64 stream.
 
 ### 7.5 Text layout, measurement and per-character animation (D-0034)
@@ -496,8 +497,8 @@ Constraints run in declaration order after deformers:
 - `m.distance(part, source, distance=...)`;
 - `m.spring(part, target="property", stiffness=0.4, damping=0.2, mass=1)`.
 
-The per-frame order is properties/machine → drivers → deformers →
-constraints → draw. Deformers and constraint targets are deterministic
+The per-frame order is properties/machine â†’ drivers â†’ deformers â†’
+constraints â†’ draw. Deformers and constraint targets are deterministic
 bakes; spring state is replayed from frame zero (D-0059, D-0060).
 
 Constraints also accept bones. Prefix a part name with `bone:` in `aim`,
@@ -693,8 +694,10 @@ Configurable defaults for v0:
 - Maximum list length: 1,000,000 items.
 - Maximum value nesting depth: 100 levels.
 - Maximum expression depth: 4096 levels (`MAX_EXPR_DEPTH`).
-- Maximum script wall time: 5 seconds.
-- Maximum memory: 256 MiB.
+- There is no wall-clock timer and no separate byte budget: execution is
+  bounded by the deterministic step budget, and memory by the per-value
+  string/list caps plus the 1,000,000-node cap. The total is the sum of the
+  values the program keeps alive.
 
 Exceeding a limit raises a runtime error with source span and stops
 execution without corrupting the previous document.
@@ -723,6 +726,7 @@ and_expr       = not_expr { "and" not_expr } ;
 not_expr       = [ "not" ] comparison ;
 comparison     = additive [ ( "==" | "!=" | "<" | "<=" | ">" | ">="
                            | "in" | "not" "in" ) additive ] ;
+# Chained comparisons are rejected; write `a < b and b < c`.
 additive       = multiplicative { ( "+" | "-" ) multiplicative } ;
 multiplicative = unary { ( "*" | "/" | "//" | "%" ) unary } ;
 unary          = [ "-" | "+" ] postfix ;
@@ -796,7 +800,7 @@ for i in range(5):
 
 1. Namespaced module globals and explicit export lists.
 2. Override *statements inside a program* (overrides live in the separate
-   `<name>.overrides.motion` file described in §9 and D-0022; that subset is
+   `<name>.overrides.motion` file described in Â§9 and D-0022; that subset is
    implemented) and override diagnostics for animated content
    properties, and the cross-file project folder.
 3. `while` loops.

@@ -35,7 +35,7 @@ pub use animation::{
     SpringError,
 };
 pub use color::{Color, ColorParseError};
-pub use document::{BlendSpace, Composition, Document, MAX_CANVAS_SIZE};
+pub use document::{BlendSpace, Composition, Document, MAX_CANVAS_SIZE, MAX_NODES};
 pub use edit::{EditCommand, KeyRef, MoveKey};
 pub use effect::{
     BlurEffect, DropShadowEffect, Effect, EffectChannel, EffectChannelMut, EffectChannelRef,

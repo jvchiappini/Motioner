@@ -12,6 +12,11 @@
 //! Every failure is a [`Diagnostic`] with a category, message, source span
 //! and call stack. The crate has no GPU, UI, file system or clock access.
 //!
+//! [`run`] executes on a dedicated 64 MiB thread so deeply nested programs
+//! cannot overflow the caller's stack. [`parse`] and [`execute`] run on the
+//! caller's stack; they are for shallow programs or callers that provide their
+//! own large-stack thread.
+//!
 //! ```
 //! let source = "comp(name=\"Demo\", duration=1.0)\nbox = rect(100, 50)\nbox.pos = (960, 540)\n";
 //! let document = motioner_dsl::run(source, &motioner_dsl::Limits::default()).unwrap();
@@ -250,6 +255,7 @@ pub fn run_with_assets(
     metrics: &dyn motioner_core::TextMetrics,
     assets: &dyn AssetResolver,
 ) -> Result<Document, Diagnostic> {
+    let source_len = source.len();
     let source = source.to_owned();
     let limits = limits.clone();
     std::thread::scope(|scope| {
@@ -273,7 +279,12 @@ pub fn run_with_assets(
             Err(error) => {
                 return Err(Diagnostic::new(
                     ErrorCategory::Limit,
-                    Span::default(),
+                    Span {
+                        start: 0,
+                        end: source_len,
+                        line: 1,
+                        column: 1,
+                    },
                     format!("could not start the interpreter thread: {error}"),
                 ))
             }
@@ -353,6 +364,7 @@ pub fn run_with_overrides_and_metrics_and_assets(
     metrics: &dyn motioner_core::TextMetrics,
     assets: &dyn AssetResolver,
 ) -> Result<Compiled, Diagnostic> {
+    let source_len = source.len();
     let source = source.to_owned();
     let overrides_source = overrides_source.map(str::to_owned);
     let limits = limits.clone();
@@ -374,7 +386,12 @@ pub fn run_with_overrides_and_metrics_and_assets(
             Err(error) => {
                 return Err(Diagnostic::new(
                     ErrorCategory::Limit,
-                    Span::default(),
+                    Span {
+                        start: 0,
+                        end: source_len,
+                        line: 1,
+                        column: 1,
+                    },
                     format!("could not start the interpreter thread: {error}"),
                 ))
             }

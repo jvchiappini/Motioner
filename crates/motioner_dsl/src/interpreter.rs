@@ -1341,8 +1341,21 @@ fn arithmetic(op: BinaryOp, a: f64, b: f64) -> HostResult<Value> {
         BinaryOp::Mul => a * b,
         BinaryOp::Div => a / b,
         BinaryOp::FloorDiv => (a / b).floor(),
-        // Python modulo: the result takes the sign of the divisor.
-        BinaryOp::Mod => a - b * (a / b).floor(),
+        // Python modulo: the result takes the sign of the divisor. `b` may be
+        // infinite: the `a / b` step would otherwise produce NaN.
+        BinaryOp::Mod => {
+            if b.is_infinite() && a.is_finite() {
+                if a == 0.0 {
+                    0.0_f64.copysign(b)
+                } else if a.is_sign_positive() == b.is_sign_positive() {
+                    a
+                } else {
+                    b
+                }
+            } else {
+                a - b * (a / b).floor()
+            }
+        }
     };
     Ok(Value::Number(result))
 }

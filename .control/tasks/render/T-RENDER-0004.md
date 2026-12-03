@@ -47,3 +47,25 @@ merging it to engine main, then bump the Motioner pin again.
 - [ ] Engine gates green; branch pushed; Motioner pin bumped with an ADR.
 
 ## Notas del agente
+
+Verified on 2026-12-02 against engine `019cef9` (all five findings are already
+resolved by the prompt 18/19 work):
+
+1. `Pure2dHarness::submit_readback` copies and queues `map_async` at submit,
+   and `take_readback` waits only for the oldest submission
+   (`crates/ferrous_renderer/src/headless.rs:1319`, `:1371`, `:1394`);
+   `tests/headless_ring.rs` (6 tests) proves ordering and recovery after a
+   failed map.
+2. The exact hard-edge fill rule lives in
+   `assets/shaders/shape_2d.wgsl:446`; `tests/pure2d_hard_edges.rs` (2 tests)
+   covers randomized triangulations without holes or double blending.
+3. `FontId2d` carries a generation; a stale id neither draws nor measures
+   (`crates/ferrous_renderer/src/renderer_core.rs:6685`,
+   `tests/headless_text.rs:477`).
+4. `cargo check -p ferrous_renderer --no-default-features` emits no warnings
+   and the `--no-default-features --lib` clippy run is clean.
+5. `measure_text_2d` delegates to `LayoutData::measure_line`, which uses a
+   sink with no `Vec` (`crates/ferrous_font/src/layout.rs:1247-1263`).
+
+Only the process step remains: push the engine branch and bump the Motioner
+pin (the reviewer does both). No new code change was needed in this phase.

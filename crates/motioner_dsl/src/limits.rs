@@ -109,7 +109,7 @@ impl Budget {
         if steps > self.remaining {
             self.remaining = 0;
             return Err(HostError::limit(format!(
-                "execution step limit of {} exceeded",
+                "execution step limit of {} exceeded (check for runaway loops)",
                 self.max_steps
             )));
         }

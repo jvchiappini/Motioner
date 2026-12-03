@@ -64,7 +64,10 @@ impl Color {
             input: input.to_owned(),
         };
         let digits = input.strip_prefix('#').ok_or_else(error)?;
-        if !(digits.len() == 6 || digits.len() == 8) || !digits.is_ascii() {
+        if !(digits.len() == 6 || digits.len() == 8)
+            || !digits.is_ascii()
+            || !digits.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
             return Err(error());
         }
         let channel = |index: usize| {
