@@ -4,7 +4,6 @@
 
 - **T-0001** — FerrousEngine to the byte: measured, zero-waste, idle-free engine (prompt 18) `[alta]` (actualizado 2026-11-17)
 - **T-ARCH-0007** — Run GUIMaker widget gap analysis for the editor `[alta]` (actualizado 2026-10-31)
-- **T-AUDIO-0003** — Audio effects: EQ, compressor and reverb with a mixer panel `[alta]` (actualizado 2026-11-04)
 - **T-DSL-0011** — Spring eases and deterministic noise() for organic motion `[alta]` (actualizado 2026-11-04)
 - **T-GUI-0002** — Motioner frontend on GUIMaker recipes and components (Claude session) `[alta]` (actualizado 2026-11-30)
 - **T-NLE-0001** — NLE video: import, cut, trim, arrange and export with audio `[alta]` (actualizado 2026-11-03)
@@ -12,7 +11,6 @@
 - **T-RENDER-0004** — FerrousEngine polish pass: overlapping readback, hard-edge band, font id generations `[alta]` (actualizado 2026-10-31)
 - **T-RENDER-0005** — FerrousEngine Pure2D compositing: premultiplied alpha, blend modes, offscreen layers `[alta]` (actualizado 2026-10-31)
 - **T-RENDER-0014** — 3D layers: glTF, cameras, lights, per-object shading (unlit, PBR, path traced) composited with 2D `[alta]` (actualizado 2026-11-04)
-- **T-RENDER-0017** — Finishing effects and colour: grading, LUT, grain, vignette, chromatic aberration, adjustment layers `[alta]` (actualizado 2026-11-04)
 - **T-RENDER-0018** — sRGB blending by default for Motioner compositions (blend space) `[alta]` (actualizado 2026-12-02)
 - **T-RIG-0009** — Phase 8: editor rig mode panels and graph view `[alta]` (actualizado 2026-11-11)
 - **T-RIG-0015** — Backlog: Lottie import/export, wasm player and auto-rigging `[alta]` (actualizado 2026-11-11)

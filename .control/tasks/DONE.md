@@ -25,6 +25,7 @@
 - **T-ARCH-0006** — Set up CI, format and lint gates `[alta]` (actualizado 2026-10-31)
 - **T-AUDIO-0001** — Audio engine and stereo mixer (decode, tracks, gain/pan/fades, export) `[alta]` (actualizado 2026-11-11)
 - **T-AUDIO-0002** — Audio: decode, mixer and MP4 mux (prompt 11 phase 5) `[alta]` (actualizado 2026-11-04)
+- **T-AUDIO-0003** — Audio effects: EQ, compressor and reverb with a mixer panel `[alta]` (actualizado 2026-12-04)
 - **T-CORE-0001** — Animatable content properties (width, height, radius, fill, stroke, size, color) `[alta]` (actualizado 2026-11-01)
 - **T-DSL-0007** — Origins v2: creation, binding, loop and call context for write-through `[alta]` (actualizado 2026-11-04)
 - **T-DSL-0008** — CodeEdit, planner skeleton and bake on the planner `[alta]` (actualizado 2026-11-04)
