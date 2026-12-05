@@ -72,7 +72,7 @@ golden ledger `out/reports/phase20/blend/goldens.md`.
 - **Motioner.** `comp(blend_space="srgb"|"linear")`, default `"srgb"`; core
   enum + `Color::lerp_srgb`; evaluator samples keyed colours and gradient
   stops in the space; FrameRenderer and LivePainter set the engine space.
-  The plan carries it. Spec Â§7.0. `blend_space_paths` proves headless and
+  The plan carries it. Spec §7.0. `blend_space_paths` proves headless and
   preview are byte-identical.
 - **Goldens.** All 31 re-rendered and reviewed; every one changed (AA edges
   and sRGB colour/gradient midpoints). Big moves are full-frame gradient
@@ -88,7 +88,7 @@ golden ledger `out/reports/phase20/blend/goldens.md`.
 - **Disk.** Lowest 9.67 GB during the gate; cleaned the engine dev clone's
   debug cache (`cargo clean --profile dev`, 12.4 GiB) and removed the gate
   worktree; closed at 22.87 GB.
-- **Next.** Say "continÃºa con la fase N" for P1 (springs/noise, finishing
+- **Next.** Say "continúa con la fase N" for P1 (springs/noise, finishing
   passes, audio effects, hygiene, installer).
 
 ## Prompt 20 P0b + P1 checkpoint (2026-12-02)
@@ -121,7 +121,7 @@ gate and the four P0b editor measurements. Progress report
 
 ## Phases 10-12 (prompt 15, 2026-11-30)
 
-Reviewer session. Phases 10â€“12 of prompt 15. **No commits**; the reviewer
+Reviewer session. Phases 10–12 of prompt 15. **No commits**; the reviewer
 commits. Engine dev clone on `feat/guimaker` at `e3452e2` with uncommitted
 changes (G-0014, roadmap, mkdocs, decisions README, a `#[doc]` backtick in
 `guimaker_gallery/src/host.rs:1045`, the new `crates/guimaker_designer`).
@@ -139,11 +139,11 @@ encoding, machete crates, clippy -D, full workspace tests, rustdoc, validate,
 refs). `cargo test --workspace` first failed on four stale test binaries from
 the deleted `Motioner-gate` worktree (`env!(CARGO_MANIFEST_DIR)`); recompiling
 them fixed it and no golden changed. Measured against `68bf9c2` (release, back
-to back, 5 runs): startup first present 450.87 â†’ 450.53 ms; idle start CPU
-1.747 [1.501-2.058] â†’ 1.849 [1.655-2.056] %, editor 2.11 [1.649-2.309] â†’
+to back, 5 runs): startup first present 450.87 → 450.53 ms; idle start CPU
+1.747 [1.501-2.058] → 1.849 [1.655-2.056] %, editor 2.11 [1.649-2.309] →
 1.956 [1.848-2.208] %; frames 2 drawn / 1 presented / 1 after first, both. No
 >10 % regression. Captures `Motioner/out/ui/p15-10-now-{start,editor}-*.png`
-(1280Ã—800 and 1920Ã—1080, scale 1 and 1.5). Handoff
+(1280×800 and 1920×1080, scale 1 and 1.5). Handoff
 `Motioner/docs/frontend-handoff.md`.
 
 **Phase 11.** New `FerrousEngine/crates/guimaker_designer`: token-only
@@ -157,7 +157,7 @@ gallery, rustdoc `-D`, machete). Backlog T-GUI-0002..0007, T-ARCH-0008,
 T-PERF-0006. Deferred 9D-C items in the roadmap.
 
 **Disk.** Deleted only `FerrousEngine/target/debug` and
-`FerrousEngine/bench/guimaker_compare/target/debug` (approved): C: 3.34 â†’ 37.9
+`FerrousEngine/bench/guimaker_compare/target/debug` (approved): C: 3.34 → 37.9
 GB after. The baseline worktree was removed (`git worktree remove --force` +
 `prune`); C: 35.95 GB after it, then the GUIMaker gate build; see the report for
 the final figure.
@@ -449,7 +449,7 @@ close). **No commits.**
 Engine changes reviewed and committed as `6f6a745` (base `85f3daa`);
 the Motioner pin was bumped by the reviewer. Phase 8D's nine findings: 1, 2, 3,
 5, 6, 7, 8 fixed; 4 only partly (targets measured, not met) and 9 fixed by
-measuring inputâ†’present.
+measuring input→present.
 
 - **Work area.** `AppContext::work_area()` (window-local logical, uses
   `window.scale_factor()`, not the runner's stale cached factor) and
@@ -471,8 +471,8 @@ measuring inputâ†’present.
   pooled one. **Per-popup dirtiness**: `Ui::overlay_fingerprint` folds each
   subtree node's command hash + rect; `overlay_animating` is subtree-only.
   Test `hovering_the_main_window_does_not_dirty_an_open_popup`.
-- **Cost (release, 320x200):** step table a/b/c/d = 5.2/64.2/4.3â†’1.0/0.5 ms;
-  first popup +38.8 MB, later new popups +10.8-11.6 MB; inputâ†’present new
+- **Cost (release, 320x200):** step table a/b/c/d = 5.2/64.2/4.3→1.0/0.5 ms;
+  first popup +38.8 MB, later new popups +10.8-11.6 MB; input→present new
   69.6-75.0 ms, pooled 2.9-3.6 ms. 8 MB target NOT met (DXGI flip swapchain +
   driver/DWM bookkeeping); 20 ms NOT met for a new popup (surface+configure
   ~61-66 ms); pooled/pre-warmed meets it (~3 ms, hidden popup +10.6 MB).
@@ -480,7 +480,7 @@ measuring inputâ†’present.
   via `Arc` snapshots (`new_sharing_global` wires it because the engine cannot
   borrow `UiPass.renderer`); popups now register under a `popups` subsystem
   (`popup:{handle}:instances|svg|swapchain`, unregistered on destroy/trim).
-- **Evidence.** `p8d_popup` now drives real `SendInput` (Fileâ†’Rename, Escape,
+- **Evidence.** `p8d_popup` now drives real `SendInput` (File→Rename, Escape,
   outside click, helper-process activation) and asserts
   `GetForegroundWindow` is still the main window; capture reads back the main
   and popup swapchains and composes them over a neutral work-area-sized
@@ -492,7 +492,7 @@ measuring inputâ†’present.
   (noise-level, see `out/reports/phase15/p8e-divan-*.txt`). Motioner in a
   clean worktree (`Motioner-gate-p8e`, engine patch applied, removed after):
   fmt, boundaries, encoding + 25 tests, machete, clippy, tests, build, doc,
-  pctl validate/refs â€” all exit 0. **No commits.**
+  pctl validate/refs — all exit 0. **No commits.**
 
 
 ## Phase 8B third pass (2026-11-23)
@@ -643,7 +643,7 @@ stopped for review.** No commits. Engine code lives ONLY in the dev clone
 `out/reports/PHASE-15-P8-REPORT.md` (Spanish); A/B in
 `C:\Users\jvchi\CARPETAS\FerrousEngine\out\reports\phase15\p7b-ab.txt` (dev clone).
 
-P0 (2026-11-21) â€” audit, boundary rule, G-0001, before screenshots:
+P0 (2026-11-21) — audit, boundary rule, G-0001, before screenshots:
 
 - **Reports:** `out/reports/PHASE-15-P0-REPORT.md` (Spanish) and the four lane
   audits in `out/reports/phase15/p0-*-audit.md`. Gate logs in the same folder.
@@ -663,7 +663,7 @@ P0 (2026-11-21) â€” audit, boundary rule, G-0001, before screenshots:
   ferrous_ecs_macros, ferrous_events, ferrous_reflection, ferrous_state,
   ferrous_asset_types); only `guimaker_ferrous`/gallery/designer may use the
   drawing set; no egui/iced/Slint; the core may not take wgpu/winit directly.
-- **`.gitignore` fix:** `GUIMaker` â†’ `/GUIMaker/` (the old pattern also hid
+- **`.gitignore` fix:** `GUIMaker` → `/GUIMaker/` (the old pattern also hid
   `crates/guimaker` on Windows).
 - **Docs nav:** `mkdocs.yml` gained a "GUIMaker - the UI library" section
   (`guimaker/README.md`, `guimaker/decisions/...`); `build_docs.sh` already
@@ -682,7 +682,7 @@ P0 (2026-11-21) â€” audit, boundary rule, G-0001, before screenshots:
   `cargo test --workspace` 72 green but `-p ferrous_ui_core --doc` red
   (pre-existing, 4 box-drawing doctests); **pre-existing debt:** fmt 727 files,
   clippy 26 (ferrous_core 6 + ferrous_ui_core 20), rustdoc 22
-  (ferrous_renderer) â€” all routed to prompt 19 P8. C: 36.5 GB free.
+  (ferrous_renderer) — all routed to prompt 19 P8. C: 36.5 GB free.
 - **Known bug, not fixed here:** `start.rs:368-371` returns
   `StartAction::Cancel` when a form field is clicked, so clicking "Name"
   closes the dialog. Fixed with the phase 10 migration.
@@ -691,7 +691,7 @@ P0 (2026-11-21) â€” audit, boundary rule, G-0001, before screenshots:
   lands in phase 2 (layout + index) and phase 4 (controls), because phase 0
   explicitly writes no library code; benches from P18 before/after.
 
-P0B (2026-11-21) â€” startup re-check (no code):
+P0B (2026-11-21) — startup re-check (no code):
 
 - Release `motioner.exe` built in 5m52s with `-j 2`. Three traced `--start
   --exit-after-frames 1` runs: first frame **509.1 / 474.3 / 480.8 ms**,
@@ -700,7 +700,7 @@ P0B (2026-11-21) â€” startup re-check (no code):
 - "Not responding": an 8 s `--start` run sampled 65 times at 100 ms; 0
   non-responsive samples, main window at 555 ms, exit 0. No freeze.
 
-P1 (2026-11-21) â€” `guimaker::theme` (the crate is born):
+P1 (2026-11-21) — `guimaker::theme` (the crate is born):
 
 - **Crate:** `FerrousEngine/crates/guimaker` (workspace member) with
   `Cargo.toml` (serde workspace + ron 0.8, both already in the lock),
@@ -709,7 +709,7 @@ P1 (2026-11-21) â€” `guimaker::theme` (the crate is born):
   700) and `G-0003.md` (RON theme files). `mkdocs.yml`, the GUIMaker README and
   decision index updated; `ci.yml` gained fmt/clippy/doc/machete steps for the
   crate.
-- **Tokens:** 12 spacing steps on the 4 px grid; 11 type roles Ã— 2 densities
+- **Tokens:** 12 spacing steps on the 4 px grid; 11 type roles × 2 densities
   (Compact 12/16 body, Comfortable 14/22); radii None/Xs/Sm/Md/Lg/Xl/Full =
   0/2/4/6/8/12/half-side; borders 1/2; elevation 0-4 (key + ambient shadow and
   a dark-mode surface tint); motion 0/90/140/240 ms plus linear/standard/
@@ -735,10 +735,10 @@ P1 (2026-11-21) â€” `guimaker::theme` (the crate is born):
   engine deps (core-only)` and the 17 fixtures pass; wasm `ferrous_web` and
   `ferrous_engine` exit 0. Workspace debt unchanged: 26 clippy, 22 rustdoc,
   4 `ferrous_ui_core` doctests, **0 guimaker items**. C: 35.13 GB free.
-- **Next:** Phase 3 â€” 100 % responsive (container breakpoints, fluid values,
+- **Next:** Phase 3 — 100 % responsive (container breakpoints, fluid values,
   adaptive components, DPI sweep) on top of the phase 2 tree and layout.
 
-P2 (2026-11-21) â€” review fix lanes + view tree, layout and the controller move:
+P2 (2026-11-21) — review fix lanes + view tree, layout and the controller move:
 
 - **Fix lanes:** `accent_fill`/`accent_fill_hover`/`accent_fill_pressed` +
   `text_on_accent_fill` (29 roles; worst fill contrast 5.27:1; dark 0.480/
@@ -759,7 +759,7 @@ P2 (2026-11-21) â€” review fix lanes + view tree, layout and the controller
   and `RenderCollector`; `damage_regions`/`DirtyFlags::layout`/layout
   propagation removed. Motioner builds and passes its gate.
 - **Measured (release, median of 3):** engine `ui_layout_large_tree` 8,192
-  **6.545 â†’ 6.328 ms** (-3.3 %); GUIMaker 8,192 **3.885 ms**; spatial query
+  **6.545 → 6.328 ms** (-3.3 %); GUIMaker 8,192 **3.885 ms**; spatial query
   before 37.0 ns / after 33.3 ns (the first before harness had a bad x range
   and was discarded); start screen full layout **0.164 ms** (<0.3), hover
   **0.0075 ms**, relayout **0.0228 ms**, cold frame 0.300 ms; steady state
@@ -776,7 +776,7 @@ P2 (2026-11-21) â€” review fix lanes + view tree, layout and the controller
   `out/reports/phase15/`; `docs/frontend-handoff.md` lists the start-screen
   bugs for the Claude frontend session.
 
-P3 (2026-11-21) â€” review fix lanes + 100 % responsive:
+P3 (2026-11-21) — review fix lanes + 100 % responsive:
 
 - **Engine idle proof** (`ferrous_layout`/`ferrous_ui_core`/`ferrous_gui`):
   `LayoutEngine::passes()`, `UiTree::needs_layout()` (one root check;
@@ -797,12 +797,12 @@ P3 (2026-11-21) â€” review fix lanes + 100 % responsive:
 - **Patterns** (`guimaker::patterns`): collapsing sidebar, drawer, nav item,
   overflowing toolbar with a caller "More", stacking split panes,
   dialog-to-sheet and a table that hides each column below its breakpoint.
-- **Sweep** (`guimaker::sweep`): 10 widths (360â€¦3840) x 4 scales (1/1.25/1.5/
+- **Sweep** (`guimaker::sweep`): 10 widths (360…3840) x 4 scales (1/1.25/1.5/
   2), overflow/overlap/grid/offscreen checks; the recipe and all five patterns
   pass 40/40 (`tests/responsive.rs`, 19 tests).
 - **Measured (release)**: full layout 0.187 ms, hover 0.010 ms, relayout
   0.036 ms, cold frame 0.497 ms (P2: 0.164/0.0075/0.023/0.300; the cold frame
-  pays the second pass and the recipe has fluid values). Per width 360â€¦3840:
+  pays the second pass and the recipe has fluid values). Per width 360…3840:
   full 0.202-0.425 ms, warm relayout 0.196-0.219 ms. 0 allocations in steady
   state. `perf_bench --check` (worktree with the local engine): start_idle
   1.803 % / idle 0.107 %, editor_idle 1.754 % / 0.107 %, hover 5.509 % tail
@@ -818,7 +818,7 @@ P3 (2026-11-21) â€” review fix lanes + 100 % responsive:
 - **Report:** `out/reports/PHASE-15-P3-REPORT.md` (Spanish) + the
   `out/reports/phase15/p3-*.json` payloads.
 
-P4 (2026-11-21) â€” review fixes + interaction (engine raw input, GUIMaker input):
+P4 (2026-11-21) — review fixes + interaction (engine raw input, GUIMaker input):
 
 - **Engine (`ferrous_events`)** is raw-only now: `RawInput` (pointer, wheel,
   keys/text, IME, clipboard, file drop, modifiers, focus), `InputConfig`
@@ -839,7 +839,7 @@ P4 (2026-11-21) â€” review fixes + interaction (engine raw input, GUIMaker 
   `unicode-segmentation 1.13` added with **G-0004**.
 - **Numbers:** routing median 28 ns per hover at 100/1 000/10 000 nodes, click
   42 ns, wheel 52 ns, Tab 270 ns; 0 allocs / 0 bytes over 30 steady-state
-  events; tree flatten 10 000 rows 1 780 Âµs â†’ 17.2 Âµs (before = reference
+  events; tree flatten 10 000 rows 1 780 µs → 17.2 µs (before = reference
   harness of the deleted HEAD code), move 7.5 ns, virtual window 9.1 ns flat to
   10 000 and 13 ns at 10 000 000, scroll step 4 ns. Motioner: heavy_ui (3 runs,
   356 samples) p50 15.517 / p99 18.271 ms with the budget re-derived from this
@@ -856,7 +856,7 @@ P4 (2026-11-21) â€” review fixes + interaction (engine raw input, GUIMaker 
 - **Report:** `out/reports/PHASE-15-P4-REPORT.md` (Spanish) + the
   `out/reports/phase15/p4-*` logs and payloads.
 
-P4B (2026-11-21) â€” reviewer fix lanes + shared spatial index + scene picking:
+P4B (2026-11-21) — reviewer fix lanes + shared spatial index + scene picking:
 
 - **Retained UI documented draw-only** (not restored): `ferrous_gui`
   README/docs, `ferrous_engine` root README/docs, `FerrousApp::configure_ui`
@@ -871,21 +871,21 @@ P4B (2026-11-21) â€” reviewer fix lanes + shared spatial index + scene pick
 - **Picking:** `PickItem` (full affine incl. skew, z, clips, flags), exact
   rounded rect/circle/path (non-zero + even-odd, stroke)/text/image alpha;
   `pick`, `pick_all`, `marquee` Intersect/Contain, `lasso`, `nearest_point`,
-  `nearest_edge`; `PickCamera` (screenâ†”world, zoom-to-cursor, pan, fit);
+  `nearest_edge`; `PickCamera` (screen↔world, zoom-to-cursor, pan, fit);
   `IdBuffer` CPU reference + GPU policy. Docs `ferrous_2d/picking.md`, example
   `examples/picking.rs`, 19 tests, alloc test 0/0 over 90 queries.
-- **Numbers (release):** point pick 10k shapes **61 ns/query** (<20 Âµs),
-  marquee 10k **5.4 Âµs** (<1 ms), contain 93 Âµs, lasso 14.9 Âµs, nearest 174 ns,
-  rebuild 462 Âµs, id-buffer reference 114/467 Âµs (64/128). Spatial bench 33.3 â†’
-  **33.0 ns**; routing hover 28.1 â†’ **18.0 ns**, click 42.2 â†’ **27.9**, wheel
-  51.5 â†’ **38.5**, Tab 270 â†’ **76.4** (none slower).
+- **Numbers (release):** point pick 10k shapes **61 ns/query** (<20 µs),
+  marquee 10k **5.4 µs** (<1 ms), contain 93 µs, lasso 14.9 µs, nearest 174 ns,
+  rebuild 462 µs, id-buffer reference 114/467 µs (64/128). Spatial bench 33.3 →
+  **33.0 ns**; routing hover 28.1 → **18.0 ns**, click 42.2 → **27.9**, wheel
+  51.5 → **38.5**, Tab 270 → **76.4** (none slower).
 - **Motioner 3-run medians (new release binary from a clean worktree):**
-  heavy_ui 15.292/18.145 (347 samples, budgets 17.845/21.012, frame 9.697 â‰¤
+  heavy_ui 15.292/18.145 (347 samples, budgets 17.845/21.012, frame 9.697 ≤
   11.231), editor_hover 0.977/1.615 (1 049, 1.183/1.899, frame 1.566), scrub
   2.738/4.123 (245, 3.096/4.850, frame 26.782). Input budgets pass; full
   `--check` fails only on CPU/tail (hover 9.399/6.799 vs 6.813/4.174; scrub
   8.892/4.892 vs 7.998/3.685), reported, no budget relaxed. Budget lines:
-  heavy p50 8.494 â†’ 17.845, p99 8.494 â†’ 21.012 (one-sample artefact; 347-356
+  heavy p50 8.494 → 17.845, p99 8.494 → 21.012 (one-sample artefact; 347-356
   samples), frame p99 unchanged.
 - **Deviation:** no 2D GPU id-buffer pass this session (the UI id pipeline
   exists, no 2D scene target); CPU reference + policy + measured cost, deferred
@@ -899,7 +899,7 @@ P4B (2026-11-21) â€” reviewer fix lanes + shared spatial index + scene pick
   22 script tests 0; pctl validate/refs 0. C: 34.9 GB. No commits.
 - **Report:** `out/reports/PHASE-15-P4B-REPORT.md` + `phase15/p4b-*` logs.
 
-P4B-fix (2026-11-22) â€” blocking CPU regression (harness, not engine):
+P4B-fix (2026-11-22) — blocking CPU regression (harness, not engine):
 
 - **Bisect** (same 16 ms harness, 3 runs, clean worktrees at each pin, no
   junctions): P3 `55d2b2a` hover 7.293/4.468, 743 frames, 1 104 inputs;
@@ -930,7 +930,7 @@ P4B-fix (2026-11-22) â€” blocking CPU regression (harness, not engine):
   fmt/clippy/90 groups/build/doc/machete/boundaries/encoding/22 script tests 0.
   C: 33.3 GB. No commits.
 
-P4B-fix-2 (2026-11-22) â€” prepared, not measured (waiting for a quiet host):
+P4B-fix-2 (2026-11-22) — prepared, not measured (waiting for a quiet host):
 
 - **Supersedes the caps** in P4B-fix: `perf_bench.py` no longer has
   `HOVER_MAX_EVENTS`/`SCRUB_MAX_REQUESTS`. Hover delivers `SendMessageW`
@@ -966,7 +966,7 @@ P4B-fix-2 (2026-11-22) â€” prepared, not measured (waiting for a quiet host
   `--check` green; then the engine/GUIMaker/Motioner clean-worktree gates.
   No commits.
 
-P6 (2026-11-22) â€” components, lane 0, deferred perf rule:
+P6 (2026-11-22) — components, lane 0, deferred perf rule:
 
 - **Lane 0:** the web quad shader did not apply the rounded clip. `quad.rs`
   now assembles `gui_clip_common.wgsl` into both bodies; `gui_web.wgsl`
@@ -996,7 +996,7 @@ P6 (2026-11-22) â€” components, lane 0, deferred perf rule:
 - **Report:** `out/reports/PHASE-15-P6-REPORT.md` (Spanish), shots in
   `FerrousEngine/out/shots/`, goldens in `crates/guimaker_gallery/goldens/`.
 
-P6b (2026-11-22) â€” review mechanics only (scope split; no visual polish):
+P6b (2026-11-22) — review mechanics only (scope split; no visual polish):
 
 - **Engine:** elevation shadows now paint **before** the surface
   (`frame.rs`), which removes the grey smear; shadow alpha gets a 4x4 Bayer
@@ -1042,7 +1042,7 @@ Engine through **`840a8b8`** (P7, on top of `7e623a9`; the whole run
 `out/reports/PHASE-18-P0-REPORT.md` through `PHASE-18-P7-REPORT.md` and
 `PHASE-18-REPORT.md` (Spanish); ledger `out/reports/phase18/ledger.md`.
 
-P7 (2026-11-21) â€” guards, docs, report (six fix lanes + integration):
+P7 (2026-11-21) — guards, docs, report (six fix lanes + integration):
 
 - **Fix 5/6, MDF compile**: `collect_assigned_later` was O(S^3) (S = statements)
   and bloated the heap; rewritten to one reverse pass per block (O(S)) and the
@@ -1102,7 +1102,7 @@ P7 (2026-11-21) â€” guards, docs, report (six fix lanes + integration):
   does not sample commit: the largest private value is 333.0 MB (heavy_ui_list
   3,000; P6 was 798.5) and WS 610.1 MB, so there is no reliable commit peak.
 
-P6 (2026-11-20) â€” Motioner hot paths (six parallel lanes + integration):
+P6 (2026-11-20) — Motioner hot paths (six parallel lanes + integration):
 
 - **heavy_ui_list (3,000 layers, scrolled)**: collection **0.232 ms** (<=2 ms target)
   and flat vs 1,000 (0.155 ms, delta 0.077); the pre-P6 binary never reached a steady
@@ -1133,7 +1133,7 @@ P6 (2026-11-20) â€” Motioner hot paths (six parallel lanes + integration):
   segments 12 -> 38. P7 backlog with the UiSystem alternative.
 - **Gate** in a clean worktree (`git worktree add ../Motioner-gate HEAD` + the P6 patch +
   submodule 7e623a9): fmt, clippy `-D warnings`, 88 test groups, doc `-D warnings`,
-  boundaries, encoding, machete, validate, refs â€” all exit 0; goldens byte-identical.
+  boundaries, encoding, machete, validate, refs — all exit 0; goldens byte-identical.
   Engine: check of the touched crates, clippy no new warnings in touched files, tests
   (core 38, 2d 41, renderer 18+3+6, ui_render 40, engine 79), touched-file rustfmt, docs
   without new warnings; wasm still blocked (P7).
@@ -1144,7 +1144,7 @@ P6 (2026-11-20) â€” Motioner hot paths (six parallel lanes + integration):
   persistent target wiring, MDF compile of 3,000-node programs, real counting-allocator
   tests for the eval cache, engine lint/wasm debt.
 
-P5 (2026-11-20) â€” GPU efficiency (six parallel lanes, engine + Motioner):
+P5 (2026-11-20) — GPU efficiency (six parallel lanes, engine + Motioner):
 
 - **Instruments**: per-frame `gpu_frame` in the frame trace (draw calls, passes,
   pipeline/BG/buffer binds, scissors, GUI segments), parsed by the harness;
@@ -1256,7 +1256,7 @@ P3 (2026-11-19) ? bytes, layout and ownership (five parallel lanes):
   `memory_flat`, wasm, doc, touched-file rustfmt. Goldens byte-identical. **C: 2.0 GB free**
   at the gate; cleaned both targets at close (9.48 GB free).
 
-P2 (2026-11-18) â€” zero allocations per frame:
+P2 (2026-11-18) — zero allocations per frame:
 
 - **Heavy-UI memory jump closed** (`e9761db`): P1's harness enabled
   `FERROUS_TRACE_STARTUP=1` everywhere and `startup::span` recorded every
@@ -1293,7 +1293,7 @@ P2 (2026-11-18) â€” zero allocations per frame:
   wasm, clippy default/no-default (no new warnings in touched files), docs (no
   new warnings in touched files), touched-file rustfmt. **C: 13.50 GB free**.
 
-P1 (2026-11-18) â€” idle = zero:
+P1 (2026-11-18) — idle = zero:
 
 - **Engine** (`7022976`, `ee2b772`, `9d6218c`, `11a5b3c`, `74e85a2`,
   `9c3d6e3`): `redraw.rs` with `RedrawPolicy::{Continuous, OnDemand}` and a
@@ -1327,7 +1327,7 @@ P1 (2026-11-18) â€” idle = zero:
   no-default (no new warnings in touched files), docs (no new warnings in
   touched files), touched-file rustfmt. **C: 13.6 GB free** after cleaning.
 
-P0 (2026-11-17) â€” instruments and baseline:
+P0 (2026-11-17) — instruments and baseline:
 
 - **Instruments**: `ferrous_core::alloc_stats` (feature `alloc-stats`, counting
   global allocator + `snapshot`/`FrameScope`), `frame_trace` (`FERROUS_TRACE_FRAMES`,
@@ -1359,15 +1359,15 @@ P0 (2026-11-17) â€” instruments and baseline:
   ranking in the report is by measured stage/GPU/allocation/memory share, not
   function names (declared limitation).
 - **Benchmarks**: ui_layout 8192 5.451 ms (14.18 MB one-shot); gui_batch
-  16k quads/glyphs ~165 Âµs, 0 allocs; text layout 4.599 Âµs long / 0 allocs;
+  16k quads/glyphs ~165 µs, 0 allocs; text layout 4.599 µs long / 0 allocs;
   MSDF ASCII 3.295 ms / 213 allocs / 1.80 MB; tessellation 0 allocs; pure2d
-  heavy 2048 328 Âµs / 87 allocs; SVG upload 2.023 Âµs / 6 allocs.
+  heavy 2048 328 µs / 87 allocs; SVG upload 2.023 µs / 6 allocs.
 - **Gate**: Motioner fmt, clippy, 85 test groups, doc, boundaries, encoding,
   machete, validate and refs green; engine tests 28 groups green, wasm green,
   touched-file rustfmt clean. P0 files clippy-clean; `ferrous_engine`/
   `ferrous_ui_render` keep the preexisting pedantic debt (27/13) documented in
-  S5. **C: â‰ˆ2.85 GB free**; `cargo clean --release` twice. Next: P1 (idle = 0
-  frames, â‰¤0.5 % of a core, thread audit).
+  S5. **C: ≈2.85 GB free**; `cargo clean --release` twice. Next: P1 (idle = 0
+  frames, ≤0.5 % of a core, thread audit).
 
 ## Prompt 17 status (startup performance)
 
@@ -1383,7 +1383,7 @@ helper, first-frame mark before ShowWindow + `report_first_frame`,
 `startup.md`). Reports: `PHASE-17-S0-REPORT.md` through
 `PHASE-17-S6-REPORT.md` plus `PHASE-17-REPORT.md` (Spanish).
 
-S6 (2026-11-17) â€” budgets, docs, reviewer findings:
+S6 (2026-11-17) — budgets, docs, reviewer findings:
 
 - **Guard**: `scripts/startup_bench.py --check` (5 runs) fails on (i) the
   normal-path `engine: window visible` before `engine: first frame presented`
@@ -1413,7 +1413,7 @@ S6 (2026-11-17) â€” budgets, docs, reviewer findings:
   `src/main.rs` (subsystem 2) + `src/bin/motioner-cli.rs` (subsystem 3). Both
   are built by `cargo build --release -p motioner_app --bins`; verified
   `motioner-cli info` with `>` and exit codes in PowerShell and cmd, and the
-  `motioner.com` copy alias. REF-0002 Â§11/README/docs/startup.md updated.
+  `motioner.com` copy alias. REF-0002 §11/README/docs/startup.md updated.
 - **Findings**: (a) one GDI brush per colour was already fixed in S3b
   (`window_style.rs`); (b) keep `latin_western` (2.5 ms warm / 22 ms cold with
   the cache, not worth a per-app charset); (d) `show.rs` docs fixed and the
@@ -1422,7 +1422,7 @@ S6 (2026-11-17) â€” budgets, docs, reviewer findings:
   ignored. Gate green (see the report); **C: 5.5 GB free** after the gate
   (purge `target/debug` before the next heavy build).
 
-S5 (2026-11-16) â€” engine `8338d1c..493619f` (open/close paths):
+S5 (2026-11-16) — engine `8338d1c..493619f` (open/close paths):
 
 - Assets: `Host::assets` now returns only the cheap facts (registry, size,
   usage, cached peaks) and starts a `motioner-assets` worker; ffprobe
@@ -1465,7 +1465,7 @@ S5 (2026-11-16) â€” engine `8338d1c..493619f` (open/close paths):
   final report, reviewer findings, the pre-existing `Untitled.motioner/`
   directory, and the console/GUI docs (the exit hook is in 493619f).
 
-S4 (2026-11-16) â€” engine `2c23263..8338d1c` (lazy 3D + step 0):
+S4 (2026-11-16) — engine `2c23263..8338d1c` (lazy 3D + step 0):
 
 - Step 0(a): `motioner_app` is built with the Windows GUI subsystem
   (`#![cfg_attr(windows, windows_subsystem = "windows")]`), so double-click and
@@ -1475,7 +1475,7 @@ S4 (2026-11-16) â€” engine `2c23263..8338d1c` (lazy 3D + step 0):
   handles are kept. Verified with subprocess (help/info/unknown command: 0/0/1
   exit codes, pipes), PowerShell `Start-Process -Wait -RedirectStandardOutput`
   (153 lines) and `startup_bench.py`. `cmd` does not hand its `>` handles to a
-  GUI-subsystem child and does not wait: documented in REF-0002 Â§11 with the
+  GUI-subsystem child and does not wait: documented in REF-0002 §11 with the
   supported alternatives.
 - Step 0(b): removed the per-frame GuiRenderer prints + `static mut` counter and
   the RenderCollector print/atomic; adapter/pipeline/asset/font messages go
@@ -1518,7 +1518,7 @@ S4 (2026-11-16) â€” engine `2c23263..8338d1c` (lazy 3D + step 0):
   `Renderer2d` (2D, not in the S4 list); a Flat2D->Full3D switch keeps the 3D
   group resident.
 
-S3b (2026-11-16) â€” engine `a3ee934..2c23263` ("show the window when it is
+S3b (2026-11-16) — engine `a3ee934..2c23263` ("show the window when it is
 ready"; the launch snapshot is gone):
 
 - The snapshot (`a3ee934`) was **rejected on the real screen**: its child window
@@ -1562,7 +1562,7 @@ ready"; the launch snapshot is gone):
 - Tests: gate states, timeout reported once, env override, queue order and
   overflow. Gate green, goldens byte-identical. C: 3.3 GB free.
 
-S3 (2026-11-15) â€” engine `cf7ddb9` + `5687d18`:
+S3 (2026-11-15) — engine `cf7ddb9` + `5687d18`:
 
 - `AppConfig::backends` is an ordered list (Vulkan, DX12, GL on Windows; Metal
   on macOS; Vulkan, GL elsewhere), one instance per entry; `WGPU_BACKEND`
@@ -1621,7 +1621,7 @@ S2 (2026-11-15):
   overlapping GPU init) and the first frame pays 0.87 ms of uploads.
 - The ~1 s first frame of `preview examples/demo.motioner` is **not fonts**:
   `refresh assets` 323 ms (ffprobe + 6 thumbnails per video in `host.assets`),
-  `audio start` 571 ms (565â€“1248; `cpal` device open 565, decode 0.94, mix 4.03),
+  `audio start` 571 ms (565–1248; `cpal` device open 565, decode 0.94, mix 4.03),
   `canvas` 93 ms (video texture 26, first image upload 66; text is opacity 0 at
   frame 0). Diagnosed for S5 in the report with four concrete fixes.
 - Tests: `crates/motioner_ui/tests/live_fonts.rs` (3 GPU tests: face registered
@@ -1663,7 +1663,7 @@ S1 (2026-11-15):
 - Gate green against the clone with a temporary path override (removed); goldens
   byte-identical. C: 7.1 GB free.
 
-S0 (2026-11-15) â€” committed as Motioner `d0ea87e`, engine `5873863`:
+S0 (2026-11-15) — committed as Motioner `d0ea87e`, engine `5873863`:
 
 - Engine: `ferrous_core::startup` (marks, spans, `begin`/`begin_from_env`,
   `span`/`span_with`, `trace`, `first_frame_presented`, `teardown`; enabled
@@ -1705,7 +1705,7 @@ S0 (2026-11-15) â€” committed as Motioner `d0ea87e`, engine `5873863`:
 
 ## Prompt 16b status (finish prompt 16)
 
-Session `S-2026-11-11-002` (open). **E0â€“E4 and E5a/E5b are done; E6â€“E7
+Session `S-2026-11-11-002` (open). **E0–E4 and E5a/E5b are done; E6–E7
 pending. No commit.** Reports: `out/reports/PHASE-16B-E0-REPORT.md` through
 `PHASE-16B-E4-REPORT.md`, plus `PHASE-16B-E5A-REPORT.md`,
 `PHASE-16B-E5B-MODEL-REPORT.md` and `PHASE-16B-E5B-ENGINE-REPORT.md`.
@@ -1881,8 +1881,8 @@ Delivered:
 - Mascot: `examples/rig/mascot.motion` (21 props, 6 drivers, 17 presets,
   2 clips, mood machine, blink, aim) and `examples/rig/mascot_demo.motion`
   (15 s, 1080p60). Screenshots in `out/reports/phase16/`.
-- `docs/rigs.md` (Rive/Lottie comparison), `docs/imports.md`, spec Â§7.9
-  and Â§10, README pointer.
+- `docs/rigs.md` (Rive/Lottie comparison), `docs/imports.md`, spec §7.9
+  and §10, README pointer.
 
 Measured (release): mascot.svg import 0.10 ms; demo build+bake 31 ms for
 901 frames (0.035 ms/frame, 4081 transform keys); 121-frame 1080p60 render
